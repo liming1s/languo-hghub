@@ -86,7 +86,7 @@ const LICENSE = {
   expiresAt: '2099-01-01T00:00:00+08:00', // remote 模式下只作兜底，实际看授权文件里的 expiresAt
   // remote 模式：静态托管的授权 JSON，形如
   // { "key": "CUSTOMER-0001", "plan": "1年", "expiresAt": 1800000000000, "sig": "…" }
-  url: 'https://relay.example.com/license/LG-TRIAL-0001.json', // ← 改成你的授权文件地址
+  url: 'https://raw.githubusercontent.com/liming1s/languo-hghub/main/trial/license.json', // ← 改成你的授权文件地址
   key: 'LG-TRIAL-0001',
   secret: 'lg-trial-fpv0521-2f9c41d7',
   cacheSec: 600,
