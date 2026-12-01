@@ -39,6 +39,9 @@ export const config = {
   logKeepDays: Number(env('LOG_KEEP_DAYS', 14)),
   usageKeepDays: Number(env('USAGE_KEEP_DAYS', 30)),
 
+  // 是否信任 X-Forwarded-For（放在自己可控的反代后面才开；Cloudflare 场景用 CF-Connecting-IP，无需开）
+  trustProxy: env('TRUST_PROXY', '0') === '1',
+
   // 图床解密参数（下发给宿主，属于公开值）
   imageKey: 'f5d965df75336270',
   imageIv: '97b60394abc2fbe1',

@@ -89,6 +89,24 @@ server {
 - 或者把后台放到只监听 127.0.0.1 的第二个实例上；
 - `ADMIN_PASSWORD` 用 16 位以上随机串，别复用别处密码。
 
+### 4. 没有公网 IP：Cloudflare 隧道（已验证可用）
+
+```powershell
+# Windows：下载一次，之后开机跑这条
+curl -L -o cloudflared.exe https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe
+.\cloudflared.exe tunnel --url http://127.0.0.1:8787 --no-autoupdate
+```
+
+输出里会给出 `https://xxx-yyy-zzz.trycloudflare.com`，把它当成插件里的 `RELAY` 主机：
+
+```js
+const RELAY = 'https://xxx-yyy-zzz.trycloudflare.com/v1';
+```
+
+- 免费、无需账号、自带 HTTPS；**quick tunnel 域名每次重启都变**，进程关掉就失效
+- 长期用「命名隧道」：`cloudflared tunnel login` → `create` → `route dns` → 用固定域名 `cloudflared tunnel run`
+- 走 Cloudflare 时设备识别用的是 `CF-Connecting-IP`（边缘写入，客户端改不了）；直连或自有反代才需要 `TRUST_PROXY=1`
+
 ## 环境变量
 
 | 变量 | 默认 | 说明 |
@@ -104,6 +122,7 @@ server {
 | `LICENSE_DEFAULT_DAYS` | `30` | 新建授权默认天数 |
 | `LICENSE_QUOTA_PER_MIN` | `120` | 默认每分钟请求上限 |
 | `LICENSE_MAX_KEYS` | `5000` | key 上限 |
+| `TRUST_PROXY` | `0` | 置 `1` 才信任 `X-Forwarded-For`。放在自己可控的反代后面才开；Cloudflare 场景自动用 `CF-Connecting-IP`，无需开 |
 
 ## 接口
 

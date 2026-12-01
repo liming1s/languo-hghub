@@ -67,8 +67,14 @@ async function readJson(req, limit = 64 * 1024) {
 }
 
 function clientIp(req) {
-  const fwd = req.headers['x-forwarded-for']
-  if (typeof fwd === 'string' && fwd) return fwd.split(',')[0].trim()
+  // Cloudflare 边缘会写这个头，客户端伪造无效
+  const cf = req.headers['cf-connecting-ip']
+  if (typeof cf === 'string' && cf) return cf.split(',')[0].trim()
+  // 只有显式声明信任反代时才看 XFF，否则用 socket 地址，避免伪造绕过设备限制
+  if (config.trustProxy) {
+    const fwd = req.headers['x-forwarded-for']
+    if (typeof fwd === 'string' && fwd) return fwd.split(',')[0].trim()
+  }
   return req.socket.remoteAddress || ''
 }
 
