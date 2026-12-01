@@ -142,6 +142,7 @@ const RELAY = 'https://xxx-yyy-zzz.trycloudflare.com/v1';
 | `LICENSE_QUOTA_PER_MIN` | `120` | 默认每分钟请求上限 |
 | `LICENSE_MAX_KEYS` | `5000` | key 上限 |
 | `TRUST_PROXY` | `0` | 置 `1` 才信任 `X-Forwarded-For`。放在自己可控的反代后面才开；Cloudflare 场景自动用 `CF-Connecting-IP`，无需开 |
+| `ADMIN_ALLOW_IPS` | 空 | 后台 IP 白名单，逗号分隔；留空=不限制。`127.0.0.1` 永远放行。只影响 `/admin*`，`/v1` 与 `/pub` 不受影响。查自己的 IP：访问 `/whoami` |
 
 ## 接口
 
@@ -160,6 +161,7 @@ const RELAY = 'https://xxx-yyy-zzz.trycloudflare.com/v1';
 | `GET /v1/detail?id=990613` | 详情 + 完整分集 + 解密封面参数 |
 | `GET /v1/play?id=990613&ep=5` | 该集播放地址（正片 + HEVC，带 `expiresAt`） |
 | `GET /v1/license` | 当前 key 的套餐/到期/剩余天数 |
+| `GET /whoami` | **公开**：返回请求方 IP 与是否在后台上白名单内，用于填 `ADMIN_ALLOW_IPS` |
 | `GET /license/{文件名}.json` | **公开**（不需要 key）：把远端签名授权文件放进 `data/licenses-published/`，给「1 天体验版」这类直连插件用。走反代后可访问 `https://你的域名/license/LG-TRIAL-0001.json` |
 
 错误码：`LICENSE_MISSING` `LICENSE_INVALID` `LICENSE_DISABLED` `LICENSE_EXPIRED` `DEVICE_LIMIT` `RATE_LIMITED` `NOT_FOUND` `CONTENT_LOCKED` `INVALID_ARGUMENT` `UPSTREAM_ERROR` `UPSTREAM_CHANGED`。

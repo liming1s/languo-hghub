@@ -89,6 +89,14 @@ function parseCookies(req) {
   return out
 }
 
+function ipAllowed(req) {
+  const list = config.adminAllowIps
+  if (!list.length) return true
+  const ip = clientIp(req)
+  if (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1') return true
+  return list.indexOf(ip) >= 0
+}
+
 function requireAdmin(req, res) {
   const token = parseCookies(req).lg_admin
   if (!store.checkSession(token)) {
@@ -374,7 +382,7 @@ const server = http.createServer(async (req, res) => {
     // 订阅发布目录：manifest.json 与插件 js 放一起，HGhub 填 /pub/<manifest>.json 即可
     if (pathname.startsWith('/pub/')) {
       const name = pathname.slice('/pub/'.length)
-      if (!/^[A-Za-z0-9._-]+\.(json|js|txt)$/.test(name)) {
+      if (!/^[A-Za-z0-9._-]+\.(json|js|txt|zip|sh|tgz)$/.test(name)) {
         return json(res, 404, { ok: false, code: 'NO_ROUTE', message: '没有这个文件' })
       }
       const file = path.join(config.dataDir, 'published', name)
@@ -387,6 +395,14 @@ const server = http.createServer(async (req, res) => {
       } catch {
         return json(res, 404, { ok: false, code: 'NOT_FOUND', message: '文件不存在' })
       }
+    }
+    // 自检用：返回请求方 IP，方便把 IP 填进后台白名单
+    if (pathname === '/whoami') {
+      return json(res, 200, {
+        ip: clientIp(req),
+        allowListConfigured: config.adminAllowIps.length > 0,
+        allowed: ipAllowed(req),
+      })
     }
     if (pathname.startsWith('/v1/')) return await handleV1(req, res, url)
     // 对外发布的远端签名授权文件：把 xxx.json 放进 data/licenses-published/ 即可公网访问
@@ -404,8 +420,18 @@ const server = http.createServer(async (req, res) => {
         return json(res, 404, { ok: false, code: 'NOT_FOUND', message: '授权文件不存在' })
       }
     }
-    if (pathname === '/admin' || pathname === '/admin/') return serveAdmin(res, 'admin.html')
-    if (pathname.startsWith('/admin/api/')) return await handleAdminApi(req, res, url)
+    if (pathname === '/admin' || pathname === '/admin/') {
+      if (!ipAllowed(req)) {
+        return text(res, 403, '403 forbidden: this IP is not in ADMIN_ALLOW_IPS\n\n查看你的 IP：/whoami')
+      }
+      return serveAdmin(res, 'admin.html')
+    }
+    if (pathname.startsWith('/admin/api/')) {
+      if (!ipAllowed(req)) {
+        return json(res, 403, { ok: false, code: 'IP_NOT_ALLOWED', message: '这个 IP 不在后台白名单里' })
+      }
+      return await handleAdminApi(req, res, url)
+    }
     if (pathname === '/') return text(res, 200, 'languo-relay ok\n后台：/admin\n接口：/v1/home（需 X-License-Key）\n')
     return json(res, 404, { ok: false, code: 'NO_ROUTE', message: '没有这个路径' })
   } catch (err) {

@@ -42,6 +42,12 @@ export const config = {
   // 是否信任 X-Forwarded-For（放在自己可控的反代后面才开；Cloudflare 场景用 CF-Connecting-IP，无需开）
   trustProxy: env('TRUST_PROXY', '0') === '1',
 
+  // 后台 IP 白名单：逗号分隔。留空 = 不限制；127.0.0.1 永远放行（方便服务器上自检）
+  adminAllowIps: (env('ADMIN_ALLOW_IPS', '') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+
   // 图床解密参数（下发给宿主，属于公开值）
   imageKey: 'f5d965df75336270',
   imageIv: '97b60394abc2fbe1',
