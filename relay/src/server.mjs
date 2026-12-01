@@ -371,6 +371,23 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/health') {
       return json(res, 200, { ok: true, uptimeSec: Math.round((Date.now() - startedAt) / 1000), ...cacheStats() })
     }
+    // 订阅发布目录：manifest.json 与插件 js 放一起，HGhub 填 /pub/<manifest>.json 即可
+    if (pathname.startsWith('/pub/')) {
+      const name = pathname.slice('/pub/'.length)
+      if (!/^[A-Za-z0-9._-]+\.(json|js|txt)$/.test(name)) {
+        return json(res, 404, { ok: false, code: 'NO_ROUTE', message: '没有这个文件' })
+      }
+      const file = path.join(config.dataDir, 'published', name)
+      const types = { '.json': 'application/json; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.txt': 'text/plain; charset=utf-8' }
+      const ext = path.extname(name).toLowerCase()
+      try {
+        const body = fs.readFileSync(file)
+        res.writeHead(200, { 'Content-Type': types[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' })
+        return res.end(body)
+      } catch {
+        return json(res, 404, { ok: false, code: 'NOT_FOUND', message: '文件不存在' })
+      }
+    }
     if (pathname.startsWith('/v1/')) return await handleV1(req, res, url)
     // 对外发布的远端签名授权文件：把 xxx.json 放进 data/licenses-published/ 即可公网访问
     if (pathname.startsWith('/license/')) {

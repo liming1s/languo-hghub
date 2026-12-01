@@ -81,7 +81,26 @@ server {
 
 插件里的 `RELAY` 要写成 `https://relay.example.com/v1`（**末尾 `/v1` 不能省**）。
 
-### 3. 后台别裸奔
+### 3. 订阅链接（一个 URL 装好插件）
+
+把两个文件放进 `data/published/`：
+
+```
+data/published/languo.json              ← 订阅列表（plugins[].url 指向下面那个 js，相对路径）
+data/published/languo-zp5n.source.js    ← 插件本体（RELAY / LICENSE_KEY 已写好）
+```
+
+HGhub 插件中心 →「从网址导入插件或订阅列表」填：
+
+```
+https://你的域名/pub/languo.json
+```
+
+就能一次读到插件并安装。之后改了插件或换了 key，覆盖 `published/` 里的 js，客户端点「检查插件更新」即可拉到新版。
+
+`/pub/` 是公开只读目录，只允许 `.json` / `.js` / `.txt`，不允许路径穿越；不要往里放 `licenses.json` 这类后台数据。
+
+### 4. 后台别裸奔
 
 后台只有一层密码。生产上至少加一层：
 
@@ -89,7 +108,7 @@ server {
 - 或者把后台放到只监听 127.0.0.1 的第二个实例上；
 - `ADMIN_PASSWORD` 用 16 位以上随机串，别复用别处密码。
 
-### 4. 没有公网 IP：Cloudflare 隧道（已验证可用）
+### 5. 没有公网 IP：Cloudflare 隧道（已验证可用）
 
 ```powershell
 # Windows：下载一次，之后开机跑这条
