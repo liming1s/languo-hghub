@@ -1,0 +1,19 @@
+{
+  "name": "languo-relay",
+  "version": "1.0.2",
+  "private": true,
+  "type": "module",
+  "description": "蓝果短剧中转 API + 授权后台：HGhub 插件只认这里的 key，数据由服务器取回",
+  "main": "src/server.mjs",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "start:env": "node --env-file=.env src/server.mjs",
+    "dev": "node --watch src/server.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "cheerio": "^1.0.0"
+  }
+}

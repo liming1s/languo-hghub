@@ -1,0 +1,13 @@
+{
+  "name": "蓝果短剧源（扁平布局备选）",
+  "description": "HPP 1.0 单文件数据源；manifest 与插件同目录，url 为同目录相对路径",
+  "plugins": [
+    {
+      "id": "languo.source",
+      "name": "蓝果短剧",
+      "version": "1.0.3",
+      "description": "蓝果短剧（languo.ai → languodrama.com）：首页三分区、短剧 13 个主题与 GV 9 个主题的路径分页、最近更新/最热排序、日/周/月榜、关键词搜索；详情与分集播放走站点 JSON 接口（集数完整，每集单独取流），封面按站点 AES-CBC 图床协议交给宿主解密；经自建中转 API 取数，服务器端校验授权",
+      "url": "languo.source.js"
+    }
+  ]
+}

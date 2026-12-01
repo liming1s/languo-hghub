@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>蓝果短剧 · 授权后台</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1b1e24; --panel2: #22262e; --line: #2e333d;
+    --ink: #e8eaef; --mute: #9aa3b2; --brand: #3b82f6; --ok: #34c759; --warn: #f0a020; --bad: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.55 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  .wrap { max-width: 1220px; margin: 0 auto; padding: 24px 20px 64px; }
+  .hide { display: none !important; }
+
+  #login { min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+  .login-card { width: min(360px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 26px; }
+  .login-card h1 { margin: 0 0 4px; font-size: 18px; }
+  .login-card p { margin: 0 0 18px; color: var(--mute); font-size: 12.5px; }
+  .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .field label { font-size: 12px; color: var(--mute); }
+  input[type=text], input[type=password], input[type=number], input[type=date], select, textarea {
+    width: 100%; background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--brand); }
+  input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--brand); cursor: pointer; }
+  .btn { background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; padding: 8px 14px; }
+  .btn:hover { border-color: #4a5160; }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.ghost { background: transparent; }
+  .btn.sm { padding: 4px 9px; font-size: 12px; border-radius: 7px; }
+  .btn.danger { color: var(--bad); border-color: #4a2a2a; }
+  .btn.danger:hover { background: #2a1a1a; }
+  .err { color: var(--bad); font-size: 12.5px; min-height: 18px; }
+
+  .top { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+  .top h1 { margin: 0; font-size: 18px; }
+  .top .spacer { flex: 1; }
+  .pill { font-size: 11.5px; color: var(--mute); border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 13px 15px; }
+  .stat .k { font-size: 11.5px; color: var(--mute); }
+  .stat .v { font-size: 22px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+  .bar { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+  .bar input[type=text] { width: 240px; }
+  .bulkbar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; padding: 9px 12px; background: #172236; border: 1px solid #27395c; border-radius: 10px; flex-wrap: wrap; }
+  .bulkbar b { color: #9ec1ff; }
+
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 13px; vertical-align: middle; }
+  th { background: #181b21; color: var(--mute); font-weight: 500; font-size: 12px; white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  td.key { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--mute); }
+  .tag.ok { color: var(--ok); border-color: #24512f; background: #12251a; }
+  .tag.warn { color: var(--warn); border-color: #4d3a16; background: #241d10; }
+  .tag.bad { color: var(--bad); border-color: #4a2a2a; background: #241414; }
+  .ops { display: flex; gap: 4px; flex-wrap: wrap; }
+  .muted { color: var(--mute); }
+  .empty { text-align: center; color: var(--mute); padding: 26px; }
+  tr.picked td { background: #172236; }
+
+  .mask { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 40; }
+  .modal { width: min(520px, 100%); max-height: 88vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+  .modal h2 { margin: 0 0 14px; font-size: 16px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .modal .foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .chips button { background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 12px; }
+  .chips button.on { border-color: var(--brand); color: #9ec1ff; }
+
+  .drawer { width: min(640px, 100%); }
+  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; font-size: 13px; margin-bottom: 14px; }
+  .kv .k { color: var(--mute); }
+  .bars { display: flex; align-items: flex-end; gap: 6px; height: 90px; margin: 8px 0 4px; }
+  .bars .b { flex: 1; background: #2b3b57; border-radius: 4px 4px 0 0; min-height: 2px; }
+  .bars .b.on { background: var(--brand); }
+  .barlabels { display: flex; gap: 6px; font-size: 10.5px; color: var(--mute); }
+  .barlabels span { flex: 1; text-align: center; }
+  .logs { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; color: var(--mute); max-height: 220px; overflow: auto; background: #14161a; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .logs div { white-space: nowrap; }
+  .toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); background: #23272f; border: 1px solid var(--line); color: var(--ink); padding: 9px 16px; border-radius: 10px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 60; }
+  .toast.on { opacity: 1; }
+</style>
+</head>
+<body>
+
+<section id="login" class="hide">
+  <form class="login-card" id="loginForm">
+    <h1>蓝果短剧 · 授权后台</h1>
+    <p>输入管理密码进入。密码来自服务端环境变量 ADMIN_PASSWORD。</p>
+    <div class="field">
+      <label for="pw">管理密码</label>
+      <input id="pw" type="password" autocomplete="current-password" required />
+    </div>
+    <div class="err" id="loginErr"></div>
+    <button class="btn primary" style="width:100%" type="submit">登录</button>
+  </form>
+</section>
+
+<main id="app" class="wrap hide">
+  <div class="top">
+    <h1>授权后台</h1>
+    <span class="pill" id="upstreamPill">上游加载中…</span>
+    <span class="spacer"></span>
+    <button class="btn ghost" id="exportBtn">导出 CSV</button>
+    <button class="btn ghost" id="refresh">刷新</button>
+    <button class="btn ghost" id="logout">退出</button>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="bar">
+    <input type="text" id="search" placeholder="搜 key 或客户名…" />
+    <button class="btn primary" id="newBtn">+ 新建授权</button>
+    <span class="spacer" style="flex:1"></span>
+    <span class="muted" id="countHint"></span>
+  </div>
+
+  <div class="bulkbar hide" id="bulkBar">
+    <span>已选 <b id="bulkCount">0</b> 项</span>
+    <button class="btn sm" id="bulkExtend30">+30 天</button>
+    <button class="btn sm" id="bulkExtend90">+90 天</button>
+    <button class="btn sm" id="bulkExtend365">+1 年</button>
+    <button class="btn sm" id="bulkDisable">停用</button>
+    <button class="btn sm" id="bulkEnable">启用</button>
+    <button class="btn sm" id="bulkLimit">设设备上限…</button>
+    <button class="btn sm danger" id="bulkDelete">删除</button>
+    <span class="spacer" style="flex:1"></span>
+    <button class="btn sm ghost" id="bulkClear">取消选择</button>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:34px"><input type="checkbox" id="checkAll" title="全选" /></th>
+        <th>key</th><th>客户</th><th>套餐</th><th>到期</th><th>今日</th><th>设备</th><th>状态</th><th style="width:268px">操作</th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+</main>
+
+<div class="mask hide" id="newMask">
+  <form class="modal" id="newForm">
+    <h2>新建授权</h2>
+    <div class="row2">
+      <div class="field"><label>客户名称</label><input id="fName" type="text" placeholder="张三 / 微信 xxx" /></div>
+      <div class="field"><label>套餐名</label><input id="fPlan" type="text" value="1个月" /></div>
+    </div>
+    <div class="field">
+      <label>有效期（天）</label>
+      <input id="fDays" type="number" min="1" value="30" />
+      <div class="chips" id="dayChips">
+        <button type="button" data-days="30">1 个月</button>
+        <button type="button" data-days="90">3 个月</button>
+        <button type="button" data-days="365">1 年</button>
+        <button type="button" data-days="7">7 天试用</button>
+      </div>
+    </div>
+    <div class="row2">
+      <div class="field"><label>每分钟请求上限</label><input id="fQuota" type="number" min="1" value="120" /></div>
+      <div class="field"><label>设备数上限（0 = 不限）</label><input id="fDevice" type="number" min="0" value="0" /></div>
+    </div>
+    <div class="field"><label>自定义 key（留空自动生成）</label><input id="fKey" type="text" placeholder="LG-XXXX-XXXX" /></div>
+    <div class="field"><label>备注</label><textarea id="fNote" rows="2" placeholder="付款方式 / 联系方式 / 渠道"></textarea></div>
+    <div class="err" id="newErr"></div>
+    <div class="foot">
+      <button type="button" class="btn" data-close="newMask">取消</button>
+      <button type="submit" class="btn primary">创建</button>
+    </div>
+  </form>
+</div>
+
+<div class="mask hide" id="detailMask">
+  <div class="modal drawer">
+    <h2 id="dTitle">授权详情</h2>
+    <div class="kv" id="dKv"></div>
+    <div class="muted" style="font-size:12px;margin-bottom:4px">近 7 天请求</div>
+    <div class="bars" id="dBars"></div>
+    <div class="barlabels" id="dLabels"></div>
+    <div class="muted" style="font-size:12px;margin:14px 0 4px">最近请求</div>
+    <div class="logs" id="dLogs"></div>
+    <div class="foot">
+      <button type="button" class="btn" data-close="detailMask">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div class="mask hide" id="createdMask">
+  <div class="modal">
+    <h2>授权已创建</h2>
+    <p class="muted" style="margin-top:-6px">把这段 key 发给客户，填进 HGhub 插件的 LICENSE_KEY。</p>
+    <div class="field"><input id="cKey" type="text" readonly /></div>
+    <div class="kv" id="cKv"></div>
+    <div class="foot">
+      <button type="button" class="btn" id="copyKey">复制 key</button>
+      <button type="button" class="btn primary" data-close="createdMask">知道了</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id)
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+const state = { rows: [], stats: null, q: '' }
+const selected = new Set()
+
+function toast(msg) {
+  const el = $('toast')
+  el.textContent = msg
+  el.classList.add('on')
+  clearTimeout(toast.timer)
+  toast.timer = setTimeout(() => el.classList.remove('on'), 2000)
+}
+
+async function api(path, options = {}) {
+  const res = await fetch(path, { credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, ...options })
+  let body = null
+  try { body = await res.json() } catch { body = null }
+  if (res.status === 401 && !path.endsWith('/login')) { showLogin(); throw new Error('未登录') }
+  if (!body) throw new Error('服务器返回异常（HTTP ' + res.status + '）')
+  if (!body.ok) throw new Error(body.message || body.code || '请求失败')
+  return body
+}
+
+function fmtDate(ms) {
+  if (!ms) return '—'
+  const d = new Date(ms)
+  const p = (n) => String(n).padStart(2, '0')
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes())
+}
+
+function showLogin() { $('app').classList.add('hide'); $('login').classList.remove('hide') }
+function showApp() { $('login').classList.add('hide'); $('app').classList.remove('hide') }
+
+// ---- 登录 ----
+$('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  $('loginErr').textContent = ''
+  try {
+    await api('/admin/api/login', { method: 'POST', body: JSON.stringify({ password: $('pw').value }) })
+    $('pw').value = ''
+    showApp()
+    await refresh()
+  } catch (err) { $('loginErr').textContent = err.message }
+})
+
+$('logout').addEventListener('click', async () => {
+  try { await api('/admin/api/logout', { method: 'POST' }) } catch {}
+  selected.clear()
+  showLogin()
+})
+
+// ---- 统计 ----
+function renderStats(s) {
+  const items = [
+    ['授权总数', s.total], ['有效', s.active], ['已到期', s.expired], ['已停用', s.disabled],
+    ['今日请求', s.todayRequests], ['24h 活跃', s.seenToday], ['设备数', s.devices], ['限设备', s.deviceLimited],
+  ]
+  $('stats').innerHTML = items.map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v == null ? 0 : v}</div></div>`).join('')
+  $('upstreamPill').textContent = '上游 ' + (s.upstream ? s.upstream.site.replace(/^https?:\/\//, '') : '?') + ' · 缓存 ' + (s.cache ? s.cache.entries : 0)
+}
+
+// ---- 列表 ----
+function statusCell(r) {
+  if (!r.enabled) return '<span class="tag bad">已停用</span>'
+  if (r.expired) return '<span class="tag bad">已到期</span>'
+  if (r.daysLeft <= 3) return '<span class="tag warn">' + r.daysLeft + ' 天后到期</span>'
+  return '<span class="tag ok">有效</span>'
+}
+
+function deviceCell(r) {
+  if (!r.deviceLimit) return '<span class="muted">' + (r.devices || 0) + ' / ∞</span>'
+  const over = (r.devices || 0) >= r.deviceLimit
+  return '<span class="' + (over ? 'tag warn' : 'muted') + '">' + (r.devices || 0) + ' / ' + r.deviceLimit + '</span>'
+}
+
+function syncBulkBar() {
+  const n = selected.size
+  $('bulkBar').classList.toggle('hide', n === 0)
+  $('bulkCount').textContent = n
+  const allPicked = state.rows.length > 0 && state.rows.every((r) => selected.has(r.key))
+  $('checkAll').checked = allPicked
+  $('checkAll').indeterminate = !allPicked && n > 0
+}
+
+function renderRows() {
+  const rows = state.rows
+  $('countHint').textContent = rows.length ? rows.length + ' 条' : ''
+  if (!rows.length) {
+    $('rows').innerHTML = '<tr><td colspan="9" class="empty">还没有授权。点「+ 新建授权」开始。</td></tr>'
+    syncBulkBar()
+    return
+  }
+  $('rows').innerHTML = rows.map((r) => `
+    <tr data-key="${esc(r.key)}" class="${selected.has(r.key) ? 'picked' : ''}">
+      <td><input type="checkbox" data-pick="1" ${selected.has(r.key) ? 'checked' : ''} /></td>
+      <td class="key">${esc(r.key)}</td>
+      <td>${esc(r.name) || '<span class="muted">—</span>'}</td>
+      <td>${esc(r.plan) || '<span class="muted">—</span>'}</td>
+      <td>${fmtDate(r.expiresAt)}<div class="muted" style="font-size:11.5px">${r.daysLeft} 天</div></td>
+      <td>${r.todayCount}</td>
+      <td>${deviceCell(r)}</td>
+      <td>${statusCell(r)}</td>
+      <td>
+        <div class="ops">
+          <button class="btn sm" data-act="extend" data-days="30">+30天</button>
+          <button class="btn sm" data-act="extend" data-days="90">+90天</button>
+          <button class="btn sm" data-act="extend" data-days="365">+1年</button>
+          <button class="btn sm" data-act="toggle">${r.enabled ? '停用' : '启用'}</button>
+          <button class="btn sm" data-act="detail">详情</button>
+          <button class="btn sm danger" data-act="delete">删除</button>
+        </div>
+      </td>
+    </tr>`).join('')
+  syncBulkBar()
+}
+
+async function refresh() {
+  try {
+    const [stats, list] = await Promise.all([
+      api('/admin/api/stats'),
+      api('/admin/api/licenses' + (state.q ? '?q=' + encodeURIComponent(state.q) : '')),
+    ])
+    state.stats = stats.data
+    state.rows = list.data
+    const alive = new Set(state.rows.map((r) => r.key))
+    for (const k of [...selected]) if (!alive.has(k)) selected.delete(k)
+    renderStats(state.stats)
+    renderRows()
+  } catch (err) { toast(err.message) }
+}
+
+$('refresh').addEventListener('click', () => { refresh(); toast('已刷新') })
+
+let searchTimer = null
+$('search').addEventListener('input', () => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => { state.q = $('search').value.trim(); refresh() }, 250)
+})
+
+// ---- 选择 ----
+$('checkAll').addEventListener('change', (e) => {
+  if (e.target.checked) for (const r of state.rows) selected.add(r.key)
+  else selected.clear()
+  renderRows()
+})
+
+$('rows').addEventListener('change', (e) => {
+  const box = e.target.closest('input[data-pick]')
+  if (!box) return
+  const key = box.closest('tr').dataset.key
+  if (box.checked) selected.add(key)
+  else selected.delete(key)
+  const tr = box.closest('tr')
+  tr.classList.toggle('picked', box.checked)
+  syncBulkBar()
+})
+
+$('bulkClear').addEventListener('click', () => { selected.clear(); renderRows() })
+
+async function bulk(action, extra) {
+  if (!selected.size) return
+  try {
+    const out = await api('/admin/api/bulk', { method: 'POST', body: JSON.stringify({ action, keys: [...selected], ...(extra || {}) }) })
+    const d = out.data
+    toast('成功 ' + d.done + ' 个' + (d.failed.length ? '，失败 ' + d.failed.length + ' 个' : ''))
+    if (action === 'delete') selected.clear()
+    refresh()
+  } catch (err) { toast(err.message) }
+}
+
+$('bulkExtend30').addEventListener('click', () => bulk('extend', { days: 30 }))
+$('bulkExtend90').addEventListener('click', () => bulk('extend', { days: 90 }))
+$('bulkExtend365').addEventListener('click', () => bulk('extend', { days: 365 }))
+$('bulkDisable').addEventListener('click', () => bulk('disable'))
+$('bulkEnable').addEventListener('click', () => bulk('enable'))
+$('bulkDelete').addEventListener('click', () => {
+  if (!selected.size) return
+  if (!confirm('确定删除选中的 ' + selected.size + ' 个授权？删除后客户立刻不能用。')) return
+  bulk('delete')
+})
+$('bulkLimit').addEventListener('click', () => {
+  const raw = prompt('设备数上限（0 = 不限）', '2')
+  if (raw === null) return
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n < 0) { toast('要填 0 或正整数'); return }
+  bulk('deviceLimit', { deviceLimit: n })
+})
+
+// ---- 行内操作 ----
+$('rows').addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-act]')
+  if (!btn) return
+  const key = btn.closest('tr').dataset.key
+  const act = btn.dataset.act
+  try {
+    if (act === 'extend') {
+      const days = Number(btn.dataset.days)
+      await api('/admin/api/licenses/' + encodeURIComponent(key), { method: 'PATCH', body: JSON.stringify({ extendsDays: days }) })
+      toast('已延长 ' + days + ' 天')
+      refresh()
+    } else if (act === 'toggle') {
+      const row = state.rows.find((r) => r.key === key)
+      await api('/admin/api/licenses/' + encodeURIComponent(key), { method: 'PATCH', body: JSON.stringify({ enabled: !row.enabled }) })
+      toast(row.enabled ? '已停用' : '已启用')
+      refresh()
+    } else if (act === 'delete') {
+      if (!confirm('确定删除 ' + key + '？删除后客户立刻不能用。')) return
+      await api('/admin/api/licenses/' + encodeURIComponent(key), { method: 'DELETE' })
+      selected.delete(key)
+      toast('已删除')
+      refresh()
+    } else if (act === 'detail') {
+      await openDetail(key)
+    }
+  } catch (err) { toast(err.message) }
+})
+
+// ---- 导出 ----
+$('exportBtn').addEventListener('click', () => {
+  window.location.href = '/admin/api/export'
+})
+
+// ---- 新建 ----
+$('newBtn').addEventListener('click', () => { $('newErr').textContent = ''; $('newMask').classList.remove('hide') })
+$('dayChips').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-days]')
+  if (!b) return
+  $('fDays').value = b.dataset.days
+  for (const x of $('dayChips').querySelectorAll('button')) x.classList.toggle('on', x === b)
+  const map = { 7: '7天试用', 30: '1个月', 90: '3个月', 365: '1年' }
+  $('fPlan').value = map[b.dataset.days] || b.dataset.days + '天'
+})
+
+$('newForm').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  $('newErr').textContent = ''
+  try {
+    const body = {
+      name: $('fName').value.trim(),
+      plan: $('fPlan').value.trim(),
+      days: Number($('fDays').value),
+      quotaPerMin: Number($('fQuota').value),
+      deviceLimit: Number($('fDevice').value),
+      note: $('fNote').value.trim(),
+      key: $('fKey').value.trim() || undefined,
+    }
+    const out = await api('/admin/api/licenses', { method: 'POST', body: JSON.stringify(body) })
+    $('newMask').classList.add('hide')
+    $('newForm').reset()
+    $('fPlan').value = '1个月'
+    $('fDays').value = 30
+    $('fQuota').value = 120
+    $('fDevice').value = 0
+    showCreated(out.license)
+    refresh()
+  } catch (err) { $('newErr').textContent = err.message }
+})
+
+function showCreated(license) {
+  $('cKey').value = license.key
+  $('cKv').innerHTML = [
+    ['客户', esc(license.name) || '—'],
+    ['套餐', esc(license.plan) || '—'],
+    ['到期', fmtDate(license.expiresAt)],
+    ['每分钟上限', license.quotaPerMin],
+    ['设备上限', license.deviceLimit || '不限'],
+  ].map(([k, v]) => `<div class="k">${k}</div><div>${v}</div>`).join('')
+  $('createdMask').classList.remove('hide')
+}
+
+$('copyKey').addEventListener('click', async () => {
+  const key = $('cKey').value
+  try { await navigator.clipboard.writeText(key); toast('已复制') }
+  catch { $('cKey').select(); toast('请手动复制') }
+})
+
+// ---- 详情 ----
+async function openDetail(key) {
+  const out = await api('/admin/api/licenses/' + encodeURIComponent(key))
+  const { license, usage, logs } = out.data
+  $('dTitle').textContent = (license.name || key) + ' · ' + key
+  $('dKv').innerHTML = [
+    ['套餐', esc(license.plan) || '—'],
+    ['到期', fmtDate(license.expiresAt)],
+    ['状态', license.enabled ? (Date.now() >= license.expiresAt ? '已到期' : '有效') : '已停用'],
+    ['每分钟上限', license.quotaPerMin],
+    ['设备上限', license.deviceLimit || '不限'],
+    ['设备数（24h）', storeDevices(key)],
+    ['创建时间', fmtDate(license.createdAt)],
+    ['最后请求', license.lastSeenAt ? fmtDate(license.lastSeenAt) + (license.lastIp ? ' · ' + esc(license.lastIp) : '') : '还没有请求'],
+    ['备注', esc(license.note) || '—'],
+  ].map(([k, v]) => `<div class="k">${k}</div><div>${v}</div>`).join('')
+
+  const max = Math.max(1, ...usage.map((u) => u.count))
+  $('dBars').innerHTML = usage.map((u) => `<div class="b ${u.count ? 'on' : ''}" style="height:${Math.round((u.count / max) * 100)}%" title="${u.day}: ${u.count}"></div>`).join('')
+  $('dLabels').innerHTML = usage.map((u) => `<span>${u.day.slice(5)}</span>`).join('')
+  $('dLogs').innerHTML = logs.length
+    ? logs.map((l) => `<div>${fmtDate(l.at)} · ${esc(l.path)} · ${l.status} · ${l.ms}ms</div>`).join('')
+    : '<div class="muted">还没有请求</div>'
+  $('detailMask').classList.remove('hide')
+}
+
+function storeDevices(key) {
+  const row = state.rows.find((r) => r.key === key)
+  return row ? (row.devices || 0) : 0
+}
+
+// ---- 关闭 ----
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-close]')
+  if (b) $(b.dataset.close).classList.add('hide')
+  if (e.target.classList && e.target.classList.contains('mask')) e.target.classList.add('hide')
+})
+
+// ---- 启动 ----
+;(async () => {
+  try {
+    await api('/admin/api/session')
+    showApp()
+    refresh()
+  } catch { showLogin() }
+})()
+</script>
+</body>
+</html>

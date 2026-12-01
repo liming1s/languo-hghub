@@ -1,0 +1,418 @@
+import http from 'node:http'
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { fileURLToPath } from 'node:url'
+import { config, assertAdminConfig } from './config.mjs'
+import * as store from './store.mjs'
+import {
+  RelayError,
+  getHome,
+  getSection,
+  getFeed,
+  getCategories,
+  getFilters,
+  getList,
+  getSearch,
+  getTrending,
+  getDetail,
+  getPlay,
+  cacheStats,
+} from './upstream.mjs'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const publicDir = path.join(here, '..', 'public')
+const startedAt = Date.now()
+
+// ---- 小工具 --------------------------------------------------------------
+
+function json(res, status, body, headers = {}) {
+  const text = JSON.stringify(body)
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...headers,
+  })
+  res.end(text)
+}
+
+function text(res, status, body, type = 'text/plain; charset=utf-8') {
+  res.writeHead(status, { 'Content-Type': type })
+  res.end(body)
+}
+
+async function readJson(req, limit = 64 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const chunks = []
+    req.on('data', (c) => {
+      size += c.length
+      if (size > limit) {
+        reject(new RelayError('BODY_TOO_LARGE', '请求体太大', 413))
+        req.destroy()
+        return
+      }
+      chunks.push(c)
+    })
+    req.on('end', () => {
+      if (!chunks.length) return resolve({})
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+      } catch {
+        reject(new RelayError('BAD_JSON', '请求体不是 JSON', 400))
+      }
+    })
+    req.on('error', reject)
+  })
+}
+
+function clientIp(req) {
+  const fwd = req.headers['x-forwarded-for']
+  if (typeof fwd === 'string' && fwd) return fwd.split(',')[0].trim()
+  return req.socket.remoteAddress || ''
+}
+
+function parseCookies(req) {
+  const raw = req.headers.cookie || ''
+  const out = {}
+  for (const part of raw.split(';')) {
+    const at = part.indexOf('=')
+    if (at < 0) continue
+    out[part.slice(0, at).trim()] = decodeURIComponent(part.slice(at + 1).trim())
+  }
+  return out
+}
+
+function requireAdmin(req, res) {
+  const token = parseCookies(req).lg_admin
+  if (!store.checkSession(token)) {
+    json(res, 401, { ok: false, code: 'UNAUTHORIZED', message: '请先登录后台' })
+    return false
+  }
+  return true
+}
+
+function maskKey(key) {
+  const k = String(key || '')
+  if (k.length <= 8) return k
+  return k.slice(0, 4) + '…' + k.slice(-4)
+}
+
+// ---- /v1 中转 ------------------------------------------------------------
+
+const V1_ROUTES = {
+  async home() {
+    return getHome()
+  },
+  async section(q) {
+    return getSection(q.get('section') || 'floor:latest_drama', q.get('page') || '1', q.get('limit'))
+  },
+  async feed(q) {
+    return getFeed(q.get('page') || '1', q.get('limit'))
+  },
+  async categories() {
+    return getCategories()
+  },
+  async filters(q) {
+    return getFilters(q.get('category') || 'drama')
+  },
+  async list(q) {
+    return getList(q.get('category') || 'drama', q.get('page') || '1', q.get('sort') || '', q.get('limit'))
+  },
+  async search(q) {
+    return getSearch(q.get('q') || '', q.get('page') || '1', q.get('limit'))
+  },
+  async trending() {
+    return getTrending()
+  },
+  async detail(q) {
+    return getDetail(q.get('id'))
+  },
+  async play(q) {
+    return getPlay(q.get('id'), q.get('ep'))
+  },
+  async license(q, license) {
+    return {
+      key: maskKey(license.key),
+      name: license.name,
+      plan: license.plan,
+      expiresAt: license.expiresAt,
+      daysLeft: Math.max(0, Math.ceil((license.expiresAt - Date.now()) / 86400000)),
+      quotaPerMin: license.quotaPerMin,
+    }
+  },
+}
+
+async function handleV1(req, res, url) {
+  const name = url.pathname.replace(/^\/v1\//, '')
+  const route = V1_ROUTES[name]
+  if (!route) return json(res, 404, { ok: false, code: 'NO_ROUTE', message: '没有这个接口' })
+
+  const rawKey = req.headers['x-license-key'] || url.searchParams.get('key') || ''
+  const verdict = store.verifyKey(rawKey, { ip: clientIp(req) })
+  if (!verdict.ok) {
+    return json(res, verdict.status || 403, {
+      ok: false,
+      code: verdict.code,
+      message: verdict.message,
+      ...(verdict.expiresAt ? { expiresAt: verdict.expiresAt } : {}),
+      ...(verdict.retryAfterSec ? { retryAfterSec: verdict.retryAfterSec } : {}),
+    }, verdict.retryAfterSec ? { 'Retry-After': String(verdict.retryAfterSec) } : {})
+  }
+
+  const t0 = Date.now()
+  try {
+    const data = await route(url.searchParams, verdict.license)
+    store.recordRequest(verdict.license, { path: name, status: 200, ms: Date.now() - t0, ip: clientIp(req) })
+    return json(res, 200, { ok: true, data })
+  } catch (err) {
+    const relay = err instanceof RelayError ? err : null
+    const status = relay ? relay.status : 500
+    store.recordRequest(verdict.license, { path: name, status, ms: Date.now() - t0, ip: clientIp(req) })
+    if (relay) {
+      return json(res, status, { ok: false, code: relay.code, message: relay.message, ...relay.extra })
+    }
+    console.error('[v1/' + name + ']', err)
+    return json(res, 500, { ok: false, code: 'INTERNAL', message: '服务器内部错误' })
+  }
+}
+
+// ---- 后台 API ------------------------------------------------------------
+
+async function handleAdminApi(req, res, url) {
+  const route = url.pathname.replace(/^\/admin\/api\//, '')
+  const method = req.method || 'GET'
+
+  if (route === 'login' && method === 'POST') {
+    const body = await readJson(req)
+    const password = String(body.password || '')
+    if (!config.adminPassword) {
+      return json(res, 500, { ok: false, code: 'NO_ADMIN_PASSWORD', message: '服务端没有配置 ADMIN_PASSWORD' })
+    }
+    const a = Buffer.from(password)
+    const b = Buffer.from(config.adminPassword)
+    const same = a.length === b.length && crypto.timingSafeEqual(a, b)
+    if (!same) {
+      await new Promise((r) => setTimeout(r, 400))
+      return json(res, 401, { ok: false, code: 'BAD_PASSWORD', message: '密码不对' })
+    }
+    const session = store.makeSession()
+    return json(res, 200, { ok: true, exp: session.exp }, {
+      'Set-Cookie': `lg_admin=${encodeURIComponent(session.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${config.sessionHours * 3600}`,
+    })
+  }
+
+  if (route === 'logout' && method === 'POST') {
+    return json(res, 200, { ok: true }, { 'Set-Cookie': 'lg_admin=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' })
+  }
+
+  if (!requireAdmin(req, res)) return
+
+  if (route === 'session') return json(res, 200, { ok: true, hours: config.sessionHours })
+
+  if (route === 'stats') {
+    return json(res, 200, {
+      ok: true,
+      data: {
+        ...store.stats(),
+        cache: cacheStats(),
+        uptimeSec: Math.round((Date.now() - startedAt) / 1000),
+        upstream: { site: config.site, api: config.api },
+      },
+    })
+  }
+
+  if (route === 'licenses' && method === 'GET') {
+    const q = String(url.searchParams.get('q') || '').toLowerCase()
+    const rows = store.listLicenses()
+      .filter((r) => !q || r.key.toLowerCase().includes(q) || String(r.name).toLowerCase().includes(q))
+      .map((r) => ({
+        ...r,
+        todayCount: store.todayCount(r.key),
+        devices: store.deviceCountOf(r.key),
+        daysLeft: Math.max(0, Math.ceil((r.expiresAt - Date.now()) / 86400000)),
+        expired: Date.now() >= r.expiresAt,
+      }))
+    return json(res, 200, { ok: true, data: rows })
+  }
+
+  if (route === 'export' && method === 'GET') {
+    const rows = store.listLicenses()
+    const cell = (v) => {
+      const s = v == null ? '' : String(v)
+      return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s
+    }
+    const fmt = (ms) => (ms ? new Date(ms).toISOString().replace('T', ' ').slice(0, 19) : '')
+    const head = ['key', 'name', 'plan', 'expiresAt', 'daysLeft', 'enabled', 'deviceLimit', 'devices', 'quotaPerMin', 'todayCount', 'createdAt', 'lastSeenAt', 'lastIp', 'note']
+    const lines = [head.join(',')]
+    for (const r of rows) {
+      lines.push([
+        r.key, r.name, r.plan,
+        fmt(r.expiresAt),
+        Math.max(0, Math.ceil((r.expiresAt - Date.now()) / 86400000)),
+        r.enabled ? 1 : 0,
+        r.deviceLimit,
+        store.deviceCountOf(r.key),
+        r.quotaPerMin,
+        store.todayCount(r.key),
+        fmt(r.createdAt),
+        fmt(r.lastSeenAt),
+        r.lastIp,
+        r.note,
+      ].map(cell).join(','))
+    }
+    const csv = '\uFEFF' + lines.join('\r\n') + '\r\n'
+    const stamp = new Date().toISOString().slice(0, 10)
+    res.writeHead(200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="languo-licenses-${stamp}.csv"`,
+      'Cache-Control': 'no-store',
+    })
+    return res.end(csv)
+  }
+
+  if (route === 'bulk' && method === 'POST') {
+    const body = await readJson(req)
+    const action = String(body.action || '')
+    const keys = Array.isArray(body.keys) ? body.keys.map(String).filter(Boolean) : []
+    if (!keys.length) return json(res, 400, { ok: false, code: 'NO_KEYS', message: '没有选中任何 key' })
+    if (keys.length > 500) return json(res, 400, { ok: false, code: 'TOO_MANY', message: '一次最多 500 个' })
+
+    const done = []
+    const failed = []
+    for (const key of keys) {
+      let result
+      if (action === 'extend') result = store.updateLicense(key, { extendsDays: Number(body.days) || 30 })
+      else if (action === 'disable') result = store.updateLicense(key, { enabled: false })
+      else if (action === 'enable') result = store.updateLicense(key, { enabled: true })
+      else if (action === 'deviceLimit') result = store.updateLicense(key, { deviceLimit: Number(body.deviceLimit) || 0 })
+      else if (action === 'delete') result = store.deleteLicense(key)
+      else result = { ok: false, code: 'BAD_ACTION', message: '不支持的操作：' + action }
+      if (result.ok) done.push(key)
+      else failed.push({ key, message: result.message || result.code })
+    }
+    return json(res, 200, { ok: true, data: { action, done: done.length, failed } })
+  }
+
+  if (route === 'licenses' && method === 'POST') {
+    const body = await readJson(req)
+    const result = store.createLicense({
+      name: body.name,
+      plan: body.plan,
+      days: body.days,
+      expiresAt: body.expiresAt,
+      quotaPerMin: body.quotaPerMin,
+      deviceLimit: body.deviceLimit,
+      note: body.note,
+      key: body.key,
+    })
+    return json(res, result.ok ? 200 : 400, result)
+  }
+
+  const m = route.match(/^licenses\/([^/]+)$/)
+  if (m) {
+    const key = decodeURIComponent(m[1])
+    if (method === 'PATCH') {
+      const body = await readJson(req)
+      const result = store.updateLicense(key, body)
+      return json(res, result.ok ? 200 : 400, result)
+    }
+    if (method === 'DELETE') {
+      const result = store.deleteLicense(key)
+      return json(res, result.ok ? 200 : 404, result)
+    }
+    if (method === 'GET') {
+      const row = store.getLicense(key)
+      if (!row) return json(res, 404, { ok: false, code: 'NOT_FOUND', message: '没有这个 key' })
+      return json(res, 200, {
+        ok: true,
+        data: { license: row, usage: store.usageFor(key, 7), logs: store.tailLogs(50, key) },
+      })
+    }
+  }
+
+  if (route === 'logs' && method === 'GET') {
+    const limit = Math.min(500, Number(url.searchParams.get('limit') || 100))
+    return json(res, 200, { ok: true, data: store.tailLogs(limit, String(url.searchParams.get('key') || '')) })
+  }
+
+  if (route === 'usage' && method === 'GET') {
+    return json(res, 200, { ok: true, data: store.usageFor(String(url.searchParams.get('key') || ''), Number(url.searchParams.get('days') || 7)) })
+  }
+
+  return json(res, 404, { ok: false, code: 'NO_ROUTE', message: '没有这个后台接口' })
+}
+
+// ---- 服务 ----------------------------------------------------------------
+
+function serveAdmin(res, file) {
+  const target = path.join(publicDir, file)
+  let body
+  try {
+    body = fs.readFileSync(target)
+  } catch {
+    return text(res, 404, '后台页面缺失：public/' + file)
+  }
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+  res.end(body)
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url || '/', 'http://' + (req.headers.host || 'localhost'))
+  const pathname = url.pathname
+
+  try {
+    if (pathname === '/health') {
+      return json(res, 200, { ok: true, uptimeSec: Math.round((Date.now() - startedAt) / 1000), ...cacheStats() })
+    }
+    if (pathname.startsWith('/v1/')) return await handleV1(req, res, url)
+    // 对外发布的远端签名授权文件：把 xxx.json 放进 data/licenses-published/ 即可公网访问
+    if (pathname.startsWith('/license/')) {
+      const name = pathname.slice('/license/'.length)
+      if (!/^[A-Za-z0-9._-]+\.json$/.test(name)) {
+        return json(res, 404, { ok: false, code: 'NO_ROUTE', message: '没有这个授权文件' })
+      }
+      const file = path.join(config.dataDir, 'licenses-published', name)
+      try {
+        const body = fs.readFileSync(file)
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+        return res.end(body)
+      } catch {
+        return json(res, 404, { ok: false, code: 'NOT_FOUND', message: '授权文件不存在' })
+      }
+    }
+    if (pathname === '/admin' || pathname === '/admin/') return serveAdmin(res, 'admin.html')
+    if (pathname.startsWith('/admin/api/')) return await handleAdminApi(req, res, url)
+    if (pathname === '/') return text(res, 200, 'languo-relay ok\n后台：/admin\n接口：/v1/home（需 X-License-Key）\n')
+    return json(res, 404, { ok: false, code: 'NO_ROUTE', message: '没有这个路径' })
+  } catch (err) {
+    if (err instanceof RelayError) return json(res, err.status, { ok: false, code: err.code, message: err.message })
+    console.error('[server]', err)
+    return json(res, 500, { ok: false, code: 'INTERNAL', message: '服务器内部错误' })
+  }
+})
+
+// ---- 启动 ----------------------------------------------------------------
+
+const problems = assertAdminConfig()
+const info = store.initStore()
+console.log(`[store] 已加载 ${info.count} 个授权`)
+if (problems.length) {
+  console.warn('[config] ' + problems.join('；') + ' —— 后台登录会被拒绝')
+}
+
+server.listen(config.port, config.host, () => {
+  console.log(`languo-relay 已启动：http://${config.host}:${config.port}`)
+  console.log(`  后台  http://127.0.0.1:${config.port}/admin`)
+  console.log(`  接口  http://127.0.0.1:${config.port}/v1/home（需要 X-License-Key）`)
+  console.log(`  数据  ${config.dataDir}`)
+})
+
+function shutdown(signal) {
+  console.log(`收到 ${signal}，落盘退出`)
+  try { store.flush() } catch { /* ignore */ }
+  server.close(() => process.exit(0))
+  setTimeout(() => process.exit(0), 1500).unref()
+}
+process.on('SIGINT', () => shutdown('SIGINT'))
+process.on('SIGTERM', () => shutdown('SIGTERM'))

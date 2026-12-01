@@ -1,0 +1,85 @@
+import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+
+function env(name, fallback) {
+  const v = process.env[name]
+  return v === undefined || v === '' ? fallback : v
+}
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+export const config = {
+  port: Number(env('PORT', 8787)),
+  host: env('HOST', '0.0.0.0'),
+  dataDir: path.resolve(env('DATA_DIR', path.join(root, 'data'))),
+  adminPassword: env('ADMIN_PASSWORD', ''),
+  sessionSecret: env('SESSION_SECRET', ''),
+  sessionHours: Number(env('SESSION_HOURS', 12)),
+
+  // 上游站点
+  site: env('UPSTREAM_SITE', 'https://languodrama.com'),
+  api: env('UPSTREAM_API', 'https://api1.languotv.com'),
+  timeoutMs: Number(env('UPSTREAM_TIMEOUT_MS', 15000)),
+
+  // 缓存（秒）
+  ttl: {
+    home: Number(env('CACHE_HOME_SEC', 300)),
+    list: Number(env('CACHE_LIST_SEC', 120)),
+    detail: Number(env('CACHE_DETAIL_SEC', 60)),
+    play: Number(env('CACHE_PLAY_SEC', 30)),
+  },
+
+  // 授权默认值
+  defaultDays: Number(env('LICENSE_DEFAULT_DAYS', 30)),
+  defaultQuotaPerMin: Number(env('LICENSE_QUOTA_PER_MIN', 120)),
+  maxKeys: Number(env('LICENSE_MAX_KEYS', 5000)),
+
+  // 日志
+  logKeepDays: Number(env('LOG_KEEP_DAYS', 14)),
+  usageKeepDays: Number(env('USAGE_KEEP_DAYS', 30)),
+
+  // 图床解密参数（下发给宿主，属于公开值）
+  imageKey: 'f5d965df75336270',
+  imageIv: '97b60394abc2fbe1',
+}
+
+export const paths = {
+  licenses: path.join(config.dataDir, 'licenses.json'),
+  usage: path.join(config.dataDir, 'usage.json'),
+  logs: path.join(config.dataDir, 'requests.ndjson'),
+  meta: path.join(config.dataDir, 'meta.json'),
+}
+
+export function ensureDataDir() {
+  fs.mkdirSync(config.dataDir, { recursive: true })
+}
+
+export function assertAdminConfig() {
+  const problems = []
+  if (!config.adminPassword) problems.push('缺少 ADMIN_PASSWORD')
+  else if (config.adminPassword.length < 8) problems.push('ADMIN_PASSWORD 太短（至少 8 位）')
+  if (!config.sessionSecret) {
+    // 没配就生成一个落到 meta.json，保证重启后 session 不失效
+    const meta = readMeta()
+    if (!meta.sessionSecret) {
+      meta.sessionSecret = Buffer.from(String(Date.now()) + Math.random()).toString('base64url').slice(0, 32)
+      writeMeta(meta)
+    }
+    config.sessionSecret = meta.sessionSecret
+  }
+  return problems
+}
+
+export function readMeta() {
+  try {
+    return JSON.parse(fs.readFileSync(paths.meta, 'utf8'))
+  } catch {
+    return {}
+  }
+}
+
+export function writeMeta(meta) {
+  ensureDataDir()
+  fs.writeFileSync(paths.meta, JSON.stringify(meta, null, 2), 'utf8')
+}

@@ -1,0 +1,13 @@
+{
+  "name": "蓝果短剧 1 天体验",
+  "description": "HPP 1.0 单文件数据源（远端签名授权，试用发放用）",
+  "plugins": [
+    {
+      "id": "languo.trial.source",
+      "name": "蓝果短剧（1天体验）",
+      "version": "1.0.0",
+      "description": "蓝果短剧 1 天体验版：授权走远端签名文件，到期后所有内容接口拒绝并提示联系客服（微信 FPv0521）。使用前先把插件里的 url 改成你的授权文件地址",
+      "url": "../trial/languo.trial.source.js"
+    }
+  ]
+}
