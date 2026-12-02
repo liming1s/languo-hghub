@@ -1,0 +1,13 @@
+{
+    "description":  "HGhub 订阅列表：蓝果短剧（直连免费版，无需 key）",
+    "name":  "蓝果短剧 免费版",
+    "plugins":  [
+                    {
+                        "url":  "languo.free.source.js",
+                        "description":  "蓝果短剧免费版：无需授权，插件直连站点",
+                        "name":  "蓝果短剧（免费版）",
+                        "id":  "languo.free.source",
+                        "version":  "1.0.0"
+                    }
+                ]
+}
