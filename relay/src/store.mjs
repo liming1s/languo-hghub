@@ -70,6 +70,7 @@ function normalize(row) {
     note: String(row.note || ''),
     quotaPerMin: Number(row.quotaPerMin) || config.defaultQuotaPerMin,
     deviceLimit: Number(row.deviceLimit) || 0,
+    firstSeenAt: Number(row.firstSeenAt) || Number(row.lastSeenAt) || 0,
     lastSeenAt: Number(row.lastSeenAt) || 0,
     lastIp: String(row.lastIp || ''),
     revokedAt: Number(row.revokedAt) || 0,
@@ -89,7 +90,17 @@ export function generateKey(prefix = 'LG') {
 // ---- CRUD ----------------------------------------------------------------
 
 export function listLicenses() {
-  return Array.from(licenses.values()).sort((a, b) => b.createdAt - a.createdAt)
+  // 按客户名里的数字正序（客户1 → 客户100），没编号的排最后
+  const orderOf = (r) => {
+    const m = String(r.name || '').match(/\d+/)
+    return m ? Number(m[0]) : Number.MAX_SAFE_INTEGER
+  }
+  return Array.from(licenses.values()).sort((a, b) => {
+    const na = orderOf(a)
+    const nb = orderOf(b)
+    if (na !== nb) return na - nb
+    return a.createdAt - b.createdAt
+  })
 }
 
 export function getLicense(key) {
@@ -276,7 +287,9 @@ export function recordRequest(license, meta) {
   const day = today()
   if (!usage[day]) usage[day] = {}
   usage[day][license.key] = (usage[day][license.key] || 0) + 1
-  license.lastSeenAt = Date.now()
+  const now = Date.now()
+  if (!license.firstSeenAt) license.firstSeenAt = now
+  license.lastSeenAt = now
   if (meta && meta.ip) license.lastIp = String(meta.ip).slice(0, 64)
   markDirty()
 
@@ -321,9 +334,29 @@ export function stats() {
   for (const k of Object.keys(todayUsage)) todayRequests += todayUsage[k]
 
   const now = Date.now()
+  const startOfDay = (() => {
+    const d = new Date()
+    d.setHours(0, 0, 0, 0)
+    return d.getTime()
+  })()
+  const endOfDay = startOfDay + 86400000
+  const soon = now + 7 * 86400000
+
   const active = all.filter((r) => r.enabled && now < r.expiresAt)
   const expired = all.filter((r) => now >= r.expiresAt)
   const recently = all.filter((r) => now - r.lastSeenAt < 24 * 3600 * 1000)
+
+  // 近 7 天总体请求趋势
+  const trend7 = []
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now - i * 86400000)
+    const pad = (n) => (n < 10 ? '0' + n : '' + n)
+    const k = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+    const bucket = usage[k] || {}
+    let sum = 0
+    for (const key of Object.keys(bucket)) sum += bucket[key]
+    trend7.push({ day: k, count: sum })
+  }
 
   return {
     total: all.length,
@@ -334,6 +367,16 @@ export function stats() {
     todayRequests,
     devices: deviceCountTotal(),
     deviceLimited: all.filter((r) => r.deviceLimit > 0).length,
+
+    // ---- 运营指标 ----
+    todayActivated: all.filter((r) => r.firstSeenAt >= startOfDay && r.firstSeenAt < endOfDay).length,
+    todayCreated: all.filter((r) => r.createdAt >= startOfDay && r.createdAt < endOfDay).length,
+    todayExpiring: all.filter((r) => r.enabled && r.expiresAt >= startOfDay && r.expiresAt < endOfDay).length,
+    expiringSoon: all.filter((r) => r.enabled && r.expiresAt > now && r.expiresAt <= soon).length,
+    neverUsed: all.filter((r) => !r.firstSeenAt).length,
+    usedToday: all.filter((r) => r.lastSeenAt >= startOfDay && r.lastSeenAt < endOfDay).length,
+    activeKeysToday: Object.keys(todayUsage).filter((k) => todayUsage[k] > 0).length,
+    trend7,
   }
 }
 

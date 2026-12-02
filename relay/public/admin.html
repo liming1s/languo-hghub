@@ -13,7 +13,7 @@
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.55 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
   button, input, select, textarea { font: inherit; color: inherit; }
   button { cursor: pointer; }
-  .wrap { max-width: 1220px; margin: 0 auto; padding: 24px 20px 64px; }
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 24px 20px 64px; }
   .hide { display: none !important; }
 
   #login { min-height: 100vh; display: flex; align-items: center; justify-content: center; }
@@ -37,46 +37,65 @@
   .btn.danger:hover { background: #2a1a1a; }
   .err { color: var(--bad); font-size: 12.5px; min-height: 18px; }
 
-  .top { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+  .top { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; flex-wrap: wrap; }
   .top h1 { margin: 0; font-size: 18px; }
   .top .spacer { flex: 1; }
   .pill { font-size: 11.5px; color: var(--mute); border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; }
 
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 12px; margin-bottom: 18px; }
-  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 13px 15px; }
-  .stat .k { font-size: 11.5px; color: var(--mute); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(126px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer; transition: border-color .15s, background .15s; }
+  .stat:hover { border-color: #3f4a5d; background: #1e2229; }
+  .stat.on { border-color: var(--brand); background: #172236; }
+  .stat .k { font-size: 11.5px; color: var(--mute); white-space: nowrap; }
   .stat .v { font-size: 22px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .stat .d { font-size: 11px; color: var(--mute); margin-top: 1px; }
+  .stat.hl .v { color: var(--brand); }
+  .stat.warn .v { color: var(--warn); }
 
-  .bar { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
-  .bar input[type=text] { width: 240px; }
+  .trend { display: flex; align-items: flex-end; gap: 8px; height: 64px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 16px; }
+  .trend .bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; height: 100%; }
+  .trend .bar i { display: block; width: 100%; max-width: 46px; background: #2b3b57; border-radius: 4px 4px 0 0; min-height: 2px; }
+  .trend .bar.now i { background: var(--brand); }
+  .trend .bar small { font-size: 10px; color: var(--mute); white-space: nowrap; }
+  .trend .bar b { font-size: 10.5px; color: var(--mute); font-weight: 400; }
+
+  .bar-row { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+  .bar-row input[type=text] { width: 220px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chips button { background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px; font-size: 12px; color: var(--mute); }
+  .chips button.on { border-color: var(--brand); color: #9ec1ff; background: #172236; }
+  .chips button b { font-weight: 600; }
+
   .bulkbar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; padding: 9px 12px; background: #172236; border: 1px solid #27395c; border-radius: 10px; flex-wrap: wrap; }
   .bulkbar b { color: #9ec1ff; }
 
   table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 13px; vertical-align: middle; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); font-size: 13px; vertical-align: middle; }
   th { background: #181b21; color: var(--mute); font-weight: 500; font-size: 12px; white-space: nowrap; }
   tr:last-child td { border-bottom: 0; }
+  td.no { color: var(--mute); font-variant-numeric: tabular-nums; }
   td.key { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
   .tag { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--mute); }
   .tag.ok { color: var(--ok); border-color: #24512f; background: #12251a; }
   .tag.warn { color: var(--warn); border-color: #4d3a16; background: #241d10; }
   .tag.bad { color: var(--bad); border-color: #4a2a2a; background: #241414; }
+  .tag.new { color: #9ec1ff; border-color: #27395c; background: #172236; }
   .ops { display: flex; gap: 4px; flex-wrap: wrap; }
   .muted { color: var(--mute); }
   .empty { text-align: center; color: var(--mute); padding: 26px; }
   tr.picked td { background: #172236; }
 
   .mask { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 40; }
-  .modal { width: min(520px, 100%); max-height: 88vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+  .modal { width: min(540px, 100%); max-height: 88vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
   .modal h2 { margin: 0 0 14px; font-size: 16px; }
   .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .modal .foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
-  .chips button { background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 12px; }
-  .chips button.on { border-color: var(--brand); color: #9ec1ff; }
+  .chips2 { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .chips2 button { background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 12px; }
+  .chips2 button.on { border-color: var(--brand); color: #9ec1ff; }
 
-  .drawer { width: min(640px, 100%); }
-  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; font-size: 13px; margin-bottom: 14px; }
+  .drawer { width: min(660px, 100%); }
+  .kv { display: grid; grid-template-columns: 118px 1fr; gap: 6px 12px; font-size: 13px; margin-bottom: 14px; }
   .kv .k { color: var(--mute); }
   .bars { display: flex; align-items: flex-end; gap: 6px; height: 90px; margin: 8px 0 4px; }
   .bars .b { flex: 1; background: #2b3b57; border-radius: 4px 4px 0 0; min-height: 2px; }
@@ -115,12 +134,20 @@
   </div>
 
   <div class="stats" id="stats"></div>
+  <div class="trend" id="trend"></div>
 
-  <div class="bar">
+  <div class="bar-row">
+    <div class="chips" id="filters"></div>
+    <span class="spacer" style="flex:1"></span>
+    <select id="sort" style="width:170px">
+      <option value="no">排序：客户序号 ↑</option>
+      <option value="expires">排序：到期时间 ↑</option>
+      <option value="lastSeen">排序：最后访问 ↓</option>
+      <option value="today">排序：今日请求 ↓</option>
+      <option value="devices">排序：当前设备 ↓</option>
+    </select>
     <input type="text" id="search" placeholder="搜 key 或客户名…" />
     <button class="btn primary" id="newBtn">+ 新建授权</button>
-    <span class="spacer" style="flex:1"></span>
-    <span class="muted" id="countHint"></span>
   </div>
 
   <div class="bulkbar hide" id="bulkBar">
@@ -139,37 +166,50 @@
   <table>
     <thead>
       <tr>
-        <th style="width:34px"><input type="checkbox" id="checkAll" title="全选" /></th>
-        <th>key</th><th>客户</th><th>套餐</th><th>到期</th><th>今日</th><th>设备</th><th>状态</th><th style="width:268px">操作</th>
+        <th style="width:32px"><input type="checkbox" id="checkAll" title="全选" /></th>
+        <th style="width:52px">序号</th>
+        <th>key</th>
+        <th>客户</th>
+        <th>套餐</th>
+        <th>首次激活</th>
+        <th>到期</th>
+        <th style="width:56px">剩余</th>
+        <th style="width:64px">设备</th>
+        <th style="width:52px">今日</th>
+        <th>状态</th>
+        <th style="width:262px">操作</th>
       </tr>
     </thead>
     <tbody id="rows"></tbody>
   </table>
+  <div class="muted" id="countHint" style="font-size:12px;margin-top:10px"></div>
 </main>
 
 <div class="mask hide" id="newMask">
   <form class="modal" id="newForm">
     <h2>新建授权</h2>
     <div class="row2">
-      <div class="field"><label>客户名称</label><input id="fName" type="text" placeholder="张三 / 微信 xxx" /></div>
-      <div class="field"><label>套餐名</label><input id="fPlan" type="text" value="1个月" /></div>
+      <div class="field"><label>客户名称</label><input id="fName" type="text" placeholder="客户101 / 微信 xxx" /></div>
+      <div class="field"><label>套餐名</label><input id="fPlan" type="text" value="100天" /></div>
     </div>
     <div class="field">
       <label>有效期（天）</label>
-      <input id="fDays" type="number" min="1" value="30" />
-      <div class="chips" id="dayChips">
+      <input id="fDays" type="number" min="1" value="100" />
+      <div class="chips2" id="dayChips">
+        <button type="button" data-days="1">1 天</button>
+        <button type="button" data-days="7">7 天</button>
         <button type="button" data-days="30">1 个月</button>
         <button type="button" data-days="90">3 个月</button>
+        <button type="button" data-days="100">100 天</button>
         <button type="button" data-days="365">1 年</button>
-        <button type="button" data-days="7">7 天试用</button>
       </div>
     </div>
     <div class="row2">
       <div class="field"><label>每分钟请求上限</label><input id="fQuota" type="number" min="1" value="120" /></div>
-      <div class="field"><label>设备数上限（0 = 不限）</label><input id="fDevice" type="number" min="0" value="0" /></div>
+      <div class="field"><label>设备数上限（0 = 不限）</label><input id="fDevice" type="number" min="0" value="2" /></div>
     </div>
     <div class="field"><label>自定义 key（留空自动生成）</label><input id="fKey" type="text" placeholder="LG-XXXX-XXXX" /></div>
-    <div class="field"><label>备注</label><textarea id="fNote" rows="2" placeholder="付款方式 / 联系方式 / 渠道"></textarea></div>
+    <div class="field"><label>备注</label><textarea id="fNote" rows="2" placeholder="买家微信 / 付款方式 / 渠道"></textarea></div>
     <div class="err" id="newErr"></div>
     <div class="foot">
       <button type="button" class="btn" data-close="newMask">取消</button>
@@ -196,11 +236,13 @@
 <div class="mask hide" id="createdMask">
   <div class="modal">
     <h2>授权已创建</h2>
-    <p class="muted" style="margin-top:-6px">把这段 key 发给客户，填进 HGhub 插件的 LICENSE_KEY。</p>
+    <p class="muted" style="margin-top:-6px">把这段 key 发给客户，填进 HGhub 插件的 LICENSE_KEY，或直接发订阅链接。</p>
     <div class="field"><input id="cKey" type="text" readonly /></div>
     <div class="kv" id="cKv"></div>
+    <div class="field"><input id="cSub" type="text" readonly /></div>
     <div class="foot">
       <button type="button" class="btn" id="copyKey">复制 key</button>
+      <button type="button" class="btn" id="copySub">复制订阅链接</button>
       <button type="button" class="btn primary" data-close="createdMask">知道了</button>
     </div>
   </div>
@@ -211,8 +253,30 @@
 <script>
 const $ = (id) => document.getElementById(id)
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-const state = { rows: [], stats: null, q: '' }
+const PUBLIC_BASE = location.origin
+const state = { rows: [], stats: null, q: '', filter: 'all', sort: 'no' }
 const selected = new Set()
+
+const FILTERS = [
+  { id: 'all', label: '全部' },
+  { id: 'active', label: '有效' },
+  { id: 'today', label: '今日激活' },
+  { id: 'soon', label: '7 天内到期' },
+  { id: 'expired', label: '已到期' },
+  { id: 'disabled', label: '已停用' },
+  { id: 'never', label: '从未使用' },
+]
+
+function todayStart() {
+  const d = new Date()
+  d.setHours(0, 0, 0, 0)
+  return d.getTime()
+}
+
+function orderOf(r) {
+  const m = String(r.name || '').match(/\d+/)
+  return m ? Number(m[0]) : Number.MAX_SAFE_INTEGER
+}
 
 function toast(msg) {
   const el = $('toast')
@@ -237,6 +301,12 @@ function fmtDate(ms) {
   const d = new Date(ms)
   const p = (n) => String(n).padStart(2, '0')
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes())
+}
+function fmtDay(ms) {
+  if (!ms) return '—'
+  const d = new Date(ms)
+  const p = (n) => String(n).padStart(2, '0')
+  return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes())
 }
 
 function showLogin() { $('app').classList.add('hide'); $('login').classList.remove('hide') }
@@ -263,18 +333,77 @@ $('logout').addEventListener('click', async () => {
 // ---- 统计 ----
 function renderStats(s) {
   const items = [
-    ['授权总数', s.total], ['有效', s.active], ['已到期', s.expired], ['已停用', s.disabled],
-    ['今日请求', s.todayRequests], ['24h 活跃', s.seenToday], ['设备数', s.devices], ['限设备', s.deviceLimited],
+    { k: '授权总数', v: s.total, d: '全部 key', f: 'all' },
+    { k: '有效', v: s.active, d: '可正常使用', f: 'active' },
+    { k: '今日激活', v: s.todayActivated, d: '今天首次使用', f: 'today', hl: true },
+    { k: '今日新增', v: s.todayCreated, d: '今天创建' },
+    { k: '7 天内到期', v: s.expiringSoon, d: '需要续期', f: 'soon', warn: true },
+    { k: '已到期', v: s.expired, d: '已停止', f: 'expired' },
+    { k: '已停用', v: s.disabled, d: '手动禁用', f: 'disabled' },
+    { k: '从未使用', v: s.neverUsed, d: '还没人用', f: 'never' },
+    { k: '今日请求', v: s.todayRequests, d: (s.activeKeysToday || 0) + ' 个 key 在用' },
+    { k: '在线设备', v: s.devices, d: (s.deviceLimited || 0) + ' 个 key 限设备' },
   ]
-  $('stats').innerHTML = items.map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v == null ? 0 : v}</div></div>`).join('')
+  $('stats').innerHTML = items.map((it) => `
+    <div class="stat ${it.f ? '' : 'plain'} ${it.hl ? 'hl' : ''} ${it.warn ? 'warn' : ''} ${it.f === state.filter ? 'on' : ''}" ${it.f ? 'data-filter="' + it.f + '"' : ''}>
+      <div class="k">${it.k}</div>
+      <div class="v">${it.v == null ? 0 : it.v}</div>
+      <div class="d">${it.d}</div>
+    </div>`).join('')
   $('upstreamPill').textContent = '上游 ' + (s.upstream ? s.upstream.site.replace(/^https?:\/\//, '') : '?') + ' · 缓存 ' + (s.cache ? s.cache.entries : 0)
+}
+
+$('stats').addEventListener('click', (e) => {
+  const el = e.target.closest('[data-filter]')
+  if (!el) return
+  state.filter = el.dataset.filter
+  renderAll()
+})
+
+function renderTrend(trend) {
+  if (!trend || !trend.length) { $('trend').innerHTML = ''; return }
+  const max = Math.max(1, ...trend.map((t) => t.count))
+  $('trend').innerHTML = trend.map((t, i) => {
+    const h = Math.round((t.count / max) * 100)
+    return `<div class="bar ${i === trend.length - 1 ? 'now' : ''}" title="${t.day}: ${t.count}">
+      <b>${t.count}</b><i style="height:${Math.max(2, h)}%"></i><small>${t.day.slice(5)}</small>
+    </div>`
+  }).join('')
+}
+
+// ---- 筛选与排序 ----
+function visibleRows() {
+  const now = Date.now()
+  const start = todayStart()
+  const soon = now + 7 * 86400000
+  const q = state.q.toLowerCase()
+  let rows = state.rows.filter((r) => {
+    if (q && !(r.key.toLowerCase().includes(q) || String(r.name).toLowerCase().includes(q))) return false
+    switch (state.filter) {
+      case 'active': return r.enabled && !r.expired
+      case 'today': return r.firstSeenAt >= start
+      case 'soon': return r.enabled && !r.expired && r.expiresAt <= soon
+      case 'expired': return r.expired
+      case 'disabled': return !r.enabled
+      case 'never': return !r.firstSeenAt
+      default: return true
+    }
+  })
+  const by = {
+    no: (a, b) => orderOf(a) - orderOf(b) || a.createdAt - b.createdAt,
+    expires: (a, b) => a.expiresAt - b.expiresAt,
+    lastSeen: (a, b) => b.lastSeenAt - a.lastSeenAt,
+    today: (a, b) => (b.todayCount || 0) - (a.todayCount || 0),
+    devices: (a, b) => (b.devices || 0) - (a.devices || 0),
+  }[state.sort] || ((a, b) => orderOf(a) - orderOf(b))
+  return rows.sort(by)
 }
 
 // ---- 列表 ----
 function statusCell(r) {
   if (!r.enabled) return '<span class="tag bad">已停用</span>'
   if (r.expired) return '<span class="tag bad">已到期</span>'
-  if (r.daysLeft <= 3) return '<span class="tag warn">' + r.daysLeft + ' 天后到期</span>'
+  if (r.daysLeft <= 7) return '<span class="tag warn">' + r.daysLeft + ' 天后到期</span>'
   return '<span class="tag ok">有效</span>'
 }
 
@@ -284,32 +413,42 @@ function deviceCell(r) {
   return '<span class="' + (over ? 'tag warn' : 'muted') + '">' + (r.devices || 0) + ' / ' + r.deviceLimit + '</span>'
 }
 
+function firstSeenCell(r) {
+  if (!r.firstSeenAt) return '<span class="tag">未激活</span>'
+  const today = r.firstSeenAt >= todayStart()
+  return '<span class="' + (today ? 'tag new' : 'muted') + '">' + (today ? '今日 ' : '') + fmtDay(r.firstSeenAt) + '</span>'
+}
+
 function syncBulkBar() {
   const n = selected.size
   $('bulkBar').classList.toggle('hide', n === 0)
   $('bulkCount').textContent = n
-  const allPicked = state.rows.length > 0 && state.rows.every((r) => selected.has(r.key))
+  const rows = visibleRows()
+  const allPicked = rows.length > 0 && rows.every((r) => selected.has(r.key))
   $('checkAll').checked = allPicked
-  $('checkAll').indeterminate = !allPicked && n > 0
+  $('checkAll').indeterminate = !allPicked && rows.some((r) => selected.has(r.key))
 }
 
 function renderRows() {
-  const rows = state.rows
-  $('countHint').textContent = rows.length ? rows.length + ' 条' : ''
+  const rows = visibleRows()
+  $('countHint').textContent = '显示 ' + rows.length + ' / ' + state.rows.length + ' 条'
   if (!rows.length) {
-    $('rows').innerHTML = '<tr><td colspan="9" class="empty">还没有授权。点「+ 新建授权」开始。</td></tr>'
+    $('rows').innerHTML = '<tr><td colspan="12" class="empty">这个筛选下没有授权</td></tr>'
     syncBulkBar()
     return
   }
   $('rows').innerHTML = rows.map((r) => `
     <tr data-key="${esc(r.key)}" class="${selected.has(r.key) ? 'picked' : ''}">
       <td><input type="checkbox" data-pick="1" ${selected.has(r.key) ? 'checked' : ''} /></td>
+      <td class="no">${orderOf(r) === Number.MAX_SAFE_INTEGER ? '—' : orderOf(r)}</td>
       <td class="key">${esc(r.key)}</td>
       <td>${esc(r.name) || '<span class="muted">—</span>'}</td>
       <td>${esc(r.plan) || '<span class="muted">—</span>'}</td>
-      <td>${fmtDate(r.expiresAt)}<div class="muted" style="font-size:11.5px">${r.daysLeft} 天</div></td>
-      <td>${r.todayCount}</td>
+      <td>${firstSeenCell(r)}</td>
+      <td>${fmtDate(r.expiresAt)}</td>
+      <td class="${r.daysLeft <= 7 && !r.expired ? 'tag warn' : ''}">${r.expired ? '0' : r.daysLeft + ' 天'}</td>
       <td>${deviceCell(r)}</td>
+      <td>${r.todayCount || 0}</td>
       <td>${statusCell(r)}</td>
       <td>
         <div class="ops">
@@ -325,6 +464,28 @@ function renderRows() {
   syncBulkBar()
 }
 
+function renderAll() {
+  renderStats(state.stats || {})
+  renderTrend((state.stats || {}).trend7)
+  renderFilterChips()
+  renderRows()
+}
+
+function renderFilterChips() {
+  $('filters').innerHTML = FILTERS.map((f) =>
+    `<button data-filter="${f.id}" class="${state.filter === f.id ? 'on' : ''}">${f.label}</button>`
+  ).join('')
+}
+
+$('filters').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-filter]')
+  if (!b) return
+  state.filter = b.dataset.filter
+  renderAll()
+})
+
+$('sort').addEventListener('change', () => { state.sort = $('sort').value; renderRows() })
+
 async function refresh() {
   try {
     const [stats, list] = await Promise.all([
@@ -335,8 +496,7 @@ async function refresh() {
     state.rows = list.data
     const alive = new Set(state.rows.map((r) => r.key))
     for (const k of [...selected]) if (!alive.has(k)) selected.delete(k)
-    renderStats(state.stats)
-    renderRows()
+    renderAll()
   } catch (err) { toast(err.message) }
 }
 
@@ -350,7 +510,8 @@ $('search').addEventListener('input', () => {
 
 // ---- 选择 ----
 $('checkAll').addEventListener('change', (e) => {
-  if (e.target.checked) for (const r of state.rows) selected.add(r.key)
+  const rows = visibleRows()
+  if (e.target.checked) for (const r of rows) selected.add(r.key)
   else selected.clear()
   renderRows()
 })
@@ -361,8 +522,7 @@ $('rows').addEventListener('change', (e) => {
   const key = box.closest('tr').dataset.key
   if (box.checked) selected.add(key)
   else selected.delete(key)
-  const tr = box.closest('tr')
-  tr.classList.toggle('picked', box.checked)
+  box.closest('tr').classList.toggle('picked', box.checked)
   syncBulkBar()
 })
 
@@ -427,9 +587,7 @@ $('rows').addEventListener('click', async (e) => {
 })
 
 // ---- 导出 ----
-$('exportBtn').addEventListener('click', () => {
-  window.location.href = '/admin/api/export'
-})
+$('exportBtn').addEventListener('click', () => { window.location.href = '/admin/api/export' })
 
 // ---- 新建 ----
 $('newBtn').addEventListener('click', () => { $('newErr').textContent = ''; $('newMask').classList.remove('hide') })
@@ -438,7 +596,7 @@ $('dayChips').addEventListener('click', (e) => {
   if (!b) return
   $('fDays').value = b.dataset.days
   for (const x of $('dayChips').querySelectorAll('button')) x.classList.toggle('on', x === b)
-  const map = { 7: '7天试用', 30: '1个月', 90: '3个月', 365: '1年' }
+  const map = { 1: '1天', 7: '7天试用', 30: '1个月', 90: '3个月', 100: '100天', 365: '1年' }
   $('fPlan').value = map[b.dataset.days] || b.dataset.days + '天'
 })
 
@@ -458,10 +616,10 @@ $('newForm').addEventListener('submit', async (e) => {
     const out = await api('/admin/api/licenses', { method: 'POST', body: JSON.stringify(body) })
     $('newMask').classList.add('hide')
     $('newForm').reset()
-    $('fPlan').value = '1个月'
-    $('fDays').value = 30
+    $('fPlan').value = '100天'
+    $('fDays').value = 100
     $('fQuota').value = 120
-    $('fDevice').value = 0
+    $('fDevice').value = 2
     showCreated(out.license)
     refresh()
   } catch (err) { $('newErr').textContent = err.message }
@@ -469,21 +627,22 @@ $('newForm').addEventListener('submit', async (e) => {
 
 function showCreated(license) {
   $('cKey').value = license.key
+  $('cSub').value = PUBLIC_BASE + '/pub/' + license.key + '.json'
   $('cKv').innerHTML = [
     ['客户', esc(license.name) || '—'],
     ['套餐', esc(license.plan) || '—'],
     ['到期', fmtDate(license.expiresAt)],
-    ['每分钟上限', license.quotaPerMin],
     ['设备上限', license.deviceLimit || '不限'],
   ].map(([k, v]) => `<div class="k">${k}</div><div>${v}</div>`).join('')
   $('createdMask').classList.remove('hide')
 }
 
-$('copyKey').addEventListener('click', async () => {
-  const key = $('cKey').value
-  try { await navigator.clipboard.writeText(key); toast('已复制') }
-  catch { $('cKey').select(); toast('请手动复制') }
-})
+async function copyVal(input, label) {
+  try { await navigator.clipboard.writeText(input.value); toast(label + ' 已复制') }
+  catch { input.select(); toast('请手动复制') }
+}
+$('copyKey').addEventListener('click', () => copyVal($('cKey'), 'key'))
+$('copySub').addEventListener('click', () => copyVal($('cSub'), '订阅链接'))
 
 // ---- 详情 ----
 async function openDetail(key) {
@@ -492,13 +651,14 @@ async function openDetail(key) {
   $('dTitle').textContent = (license.name || key) + ' · ' + key
   $('dKv').innerHTML = [
     ['套餐', esc(license.plan) || '—'],
+    ['首次激活', license.firstSeenAt ? fmtDate(license.firstSeenAt) : '还没人用'],
+    ['最后请求', license.lastSeenAt ? fmtDate(license.lastSeenAt) + (license.lastIp ? ' · ' + esc(license.lastIp) : '') : '—'],
     ['到期', fmtDate(license.expiresAt)],
     ['状态', license.enabled ? (Date.now() >= license.expiresAt ? '已到期' : '有效') : '已停用'],
-    ['每分钟上限', license.quotaPerMin],
     ['设备上限', license.deviceLimit || '不限'],
-    ['设备数（24h）', storeDevices(key)],
+    ['设备数（24h）', (state.rows.find((r) => r.key === key) || {}).devices || 0],
+    ['每分钟上限', license.quotaPerMin],
     ['创建时间', fmtDate(license.createdAt)],
-    ['最后请求', license.lastSeenAt ? fmtDate(license.lastSeenAt) + (license.lastIp ? ' · ' + esc(license.lastIp) : '') : '还没有请求'],
     ['备注', esc(license.note) || '—'],
   ].map(([k, v]) => `<div class="k">${k}</div><div>${v}</div>`).join('')
 
@@ -509,11 +669,6 @@ async function openDetail(key) {
     ? logs.map((l) => `<div>${fmtDate(l.at)} · ${esc(l.path)} · ${l.status} · ${l.ms}ms</div>`).join('')
     : '<div class="muted">还没有请求</div>'
   $('detailMask').classList.remove('hide')
-}
-
-function storeDevices(key) {
-  const row = state.rows.find((r) => r.key === key)
-  return row ? (row.devices || 0) : 0
 }
 
 // ---- 关闭 ----
@@ -528,7 +683,7 @@ document.addEventListener('click', (e) => {
   try {
     await api('/admin/api/session')
     showApp()
-    refresh()
+    await refresh()
   } catch { showLogin() }
 })()
 </script>
