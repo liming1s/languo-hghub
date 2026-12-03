@@ -530,11 +530,37 @@ async function categories() {
   return cateCache
 }
 
+// 源站有若干空壳分类（AI魔改、AI换脸这类 total=0），点进去只有「暂无内容」。
+// 每个分类探一条，有内容才保留；探测失败时不误删。
+async function liveCategories() {
+  return cached('hg:livecats', 1800, async () => {
+    const cats = await categories()
+    const checks = await Promise.all(
+      cats.map(async (c) => {
+        try {
+          const data = await fetchJson('/api/videos', {
+            query: { cate_id: c.id, page: 1, size: 1 },
+            label: '分类探测',
+            timeoutMs: 12000,
+          })
+          const rows = data && Array.isArray(data.items) ? data.items.length : 0
+          const total = data && data.pagination ? Number(data.pagination.total) || 0 : 0
+          return rows > 0 || total > 0
+        } catch {
+          return true
+        }
+      })
+    )
+    const kept = cats.filter((c, i) => checks[i])
+    return kept.length ? kept : cats
+  })
+}
+
 // ---- 对外能力 ------------------------------------------------------------
 
 export async function getCategories() {
   return cached('hg:cats', 1800, async () => {
-    const cats = await categories()
+    const cats = await liveCategories()
     const out = [{ id: 'all', label: '全部', sorts: SORTS }]
     for (const c of cats) out.push({ id: c.id, label: c.label, sorts: SORTS })
     out.push({ id: 'ranks', label: '排行榜', children: RANKS })
@@ -610,7 +636,7 @@ export async function getSection(sectionId, page, limit) {
 
 export async function getHome() {
   return cached('hg:home', config.ttl.home, async () => {
-    const cats = await categories()
+    const cats = await liveCategories()
 
     const tasks = [
       fetchJson('/api/ranks/hot', { label: '热播榜' }).catch(() => null),
