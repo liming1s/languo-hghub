@@ -90,6 +90,46 @@ function parseCookies(req) {
   return out
 }
 
+// 现场生成订阅：/pub/<key>.json 返回清单，/pub/<key>.js 返回内嵌该 key 的插件。
+// hg- 前缀表示黄果源；没有前缀时按授权记录里的产品分类判断。
+const SUB_NAME = /^(hg-)?([A-Za-z0-9_-]{4,64})\.(json|js)$/
+
+function generateSubscription(name) {
+  const m = SUB_NAME.exec(name)
+  if (!m) return null
+  const wantsHg = m[1] === 'hg-'
+  const key = m[2]
+  const license = store.getLicense(key)
+  if (!license) return null
+
+  const isHg = wantsHg || /黄果/.test(license.product || '')
+  const tplPath = path.join(config.dataDir, 'templates', isHg ? 'huangguo.tpl.js' : 'languo.tpl.js')
+  let tpl
+  try {
+    tpl = fs.readFileSync(tplPath, 'utf8')
+  } catch {
+    return null
+  }
+
+  if (m[3] === 'js') {
+    return { type: 'text/javascript; charset=utf-8', body: tpl.split('__KEY__').join(key) }
+  }
+
+  const versionMatch = /version:\s*'([^']+)'/.exec(tpl)
+  const manifest = {
+    name: (isHg ? '黄果短剧' : '蓝果短剧') + '（' + (license.plan || '授权') + '）',
+    description: 'HGhub 订阅列表：' + (isHg ? '黄果短剧' : '蓝果短剧') + '，数据经自建中转',
+    plugins: [{
+      id: isHg ? 'huangguo.relay.source' : 'languo.source',
+      name: isHg ? '黄果短剧（中转）' : '蓝果短剧',
+      version: versionMatch ? versionMatch[1] : '1.0.0',
+      description: '数据全部经自建中转，到期/停用立刻失效',
+      url: (wantsHg ? 'hg-' : '') + key + '.js',
+    }],
+  }
+  return { type: 'application/json; charset=utf-8', body: JSON.stringify(manifest, null, 2) }
+}
+
 function ipAllowed(req) {
   const list = config.adminAllowIps
   if (!list.length) return true
@@ -439,6 +479,12 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'Content-Type': types[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' })
         return res.end(body)
       } catch {
+        // 静态文件不存在时，按 key 现场生成（后台手动新建的授权不必再跑脚本）
+        const generated = generateSubscription(name)
+        if (generated) {
+          res.writeHead(200, { 'Content-Type': generated.type, 'Cache-Control': 'no-store' })
+          return res.end(generated.body)
+        }
         return json(res, 404, { ok: false, code: 'NOT_FOUND', message: '文件不存在' })
       }
     }
