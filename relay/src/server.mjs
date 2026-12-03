@@ -394,6 +394,7 @@ async function handleAdminApi(req, res, url) {
     const body = await readJson(req)
     const result = store.createLicense({
       name: body.name,
+      product: body.product,
       plan: body.plan,
       days: body.days,
       expiresAt: body.expiresAt,
