@@ -63,6 +63,7 @@ function normalize(row) {
   return {
     key: String(row.key),
     name: String(row.name || ''),
+    product: String(row.product || ''),
     plan: String(row.plan || ''),
     expiresAt: Number(row.expiresAt) || 0,
     enabled: row.enabled !== false,
@@ -131,6 +132,7 @@ export function createLicense(input = {}) {
     key,
     name: input.name,
     plan: input.plan,
+    product: input.product,
     expiresAt: expireAt,
     enabled: true,
     quotaPerMin: input.quotaPerMin,
@@ -148,6 +150,7 @@ export function updateLicense(key, patch = {}) {
   if (!row) return { ok: false, code: 'NOT_FOUND', message: '没有这个 key' }
 
   if (patch.name !== undefined) row.name = String(patch.name).slice(0, 64)
+  if (patch.product !== undefined) row.product = String(patch.product).slice(0, 32)
   if (patch.plan !== undefined) row.plan = String(patch.plan).slice(0, 32)
   if (patch.note !== undefined) row.note = String(patch.note).slice(0, 500)
   if (patch.quotaPerMin !== undefined) {

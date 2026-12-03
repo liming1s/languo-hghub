@@ -59,6 +59,15 @@
   .trend .bar small { font-size: 10px; color: var(--mute); white-space: nowrap; }
   .trend .bar b { font-size: 10.5px; color: var(--mute); font-weight: 400; }
 
+  .products { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .products button {
+    display: flex; align-items: center; gap: 7px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 11px; padding: 8px 14px; color: var(--mute); font-size: 13px;
+  }
+  .products button b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .products button.on { border-color: var(--brand); background: #172236; color: #9ec1ff; }
+  .products button.on b { color: #cfe0ff; }
+
   .bar-row { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
   .bar-row input[type=text] { width: 220px; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -133,6 +142,7 @@
     <button class="btn ghost" id="logout">退出</button>
   </div>
 
+  <div class="products" id="products"></div>
   <div class="stats" id="stats"></div>
   <div class="trend" id="trend"></div>
 
@@ -190,8 +200,9 @@
     <h2>新建授权</h2>
     <div class="row2">
       <div class="field"><label>客户名称</label><input id="fName" type="text" placeholder="客户101 / 微信 xxx" /></div>
-      <div class="field"><label>套餐名</label><input id="fPlan" type="text" value="100天" /></div>
+      <div class="field"><label>产品分类</label><input id="fProduct" type="text" list="productList" placeholder="蓝果短剧 / 黄果短剧 …" /><datalist id="productList"></datalist></div>
     </div>
+    <div class="field"><label>套餐名</label><input id="fPlan" type="text" value="100天" /></div>
     <div class="field">
       <label>有效期（天）</label>
       <input id="fDays" type="number" min="1" value="100" />
@@ -254,8 +265,13 @@
 const $ = (id) => document.getElementById(id)
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const PUBLIC_BASE = location.origin
-const state = { rows: [], stats: null, q: '', filter: 'all', sort: 'no' }
+const state = { rows: [], stats: null, q: '', filter: 'all', sort: 'no', product: 'all' }
 const selected = new Set()
+const UNCLASSIFIED = '未分类'
+
+function productOf(r) {
+  return String(r.product || '').trim() || UNCLASSIFIED
+}
 
 const FILTERS = [
   { id: 'all', label: '全部' },
@@ -330,19 +346,87 @@ $('logout').addEventListener('click', async () => {
   showLogin()
 })
 
+// ---- 产品分类 ----
+function renderProducts() {
+  const counts = new Map()
+  for (const r of state.rows) {
+    const p = productOf(r)
+    counts.set(p, (counts.get(p) || 0) + 1)
+  }
+  const entries = [...counts.entries()].sort((a, b) => b[1] - a[1])
+  const all = state.rows.length
+  const chips = [`<button data-product="all" class="${state.product === 'all' ? 'on' : ''}">全部<b>${all}</b></button>`]
+  for (const [p, n] of entries) {
+    chips.push(`<button data-product="${esc(p)}" class="${state.product === p ? 'on' : ''}">${esc(p)}<b>${n}</b></button>`)
+  }
+  $('products').innerHTML = chips.join('')
+
+  const list = $('productList')
+  if (list) {
+    list.innerHTML = entries.map(([p]) => (p === UNCLASSIFIED ? '' : `<option value="${esc(p)}"></option>`)).join('')
+  }
+}
+
+$('products').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-product]')
+  if (!b) return
+  state.product = b.dataset.product
+  selected.clear()
+  renderAll()
+})
+
+// 按当前产品过滤后的原始行（不含 chips 那层的状态筛选）
+function productRows() {
+  if (state.product === 'all') return state.rows
+  return state.rows.filter((r) => productOf(r) === state.product)
+}
+
 // ---- 统计 ----
+function computeStats(rows) {
+  const now = Date.now()
+  const start = todayStart()
+  const end = start + 86400000
+  const soon = now + 7 * 86400000
+  let todayRequests = 0
+  let devices = 0
+  let activeKeysToday = 0
+  for (const r of rows) {
+    todayRequests += r.todayCount || 0
+    devices += r.devices || 0
+    if ((r.todayCount || 0) > 0) activeKeysToday++
+  }
+  return {
+    total: rows.length,
+    active: rows.filter((r) => r.enabled && !r.expired).length,
+    expired: rows.filter((r) => r.expired).length,
+    disabled: rows.filter((r) => !r.enabled).length,
+    todayActivated: rows.filter((r) => r.firstSeenAt >= start && r.firstSeenAt < end).length,
+    todayCreated: rows.filter((r) => r.createdAt >= start && r.createdAt < end).length,
+    expiringSoon: rows.filter((r) => r.enabled && !r.expired && r.expiresAt <= soon).length,
+    neverUsed: rows.filter((r) => !r.firstSeenAt).length,
+    usedToday: rows.filter((r) => r.lastSeenAt >= start && r.lastSeenAt < end).length,
+    todayRequests,
+    activeKeysToday,
+    devices,
+  }
+}
+
+// ---- 统计卡 ----
 function renderStats(s) {
+  const rows = productRows()
+  const local = computeStats(rows)
+  const limited = rows.filter((r) => r.deviceLimit > 0).length
   const items = [
-    { k: '授权总数', v: s.total, d: '全部 key', f: 'all' },
-    { k: '有效', v: s.active, d: '可正常使用', f: 'active' },
-    { k: '今日激活', v: s.todayActivated, d: '今天首次使用', f: 'today', hl: true },
-    { k: '今日新增', v: s.todayCreated, d: '今天创建' },
-    { k: '7 天内到期', v: s.expiringSoon, d: '需要续期', f: 'soon', warn: true },
-    { k: '已到期', v: s.expired, d: '已停止', f: 'expired' },
-    { k: '已停用', v: s.disabled, d: '手动禁用', f: 'disabled' },
-    { k: '从未使用', v: s.neverUsed, d: '还没人用', f: 'never' },
-    { k: '今日请求', v: s.todayRequests, d: (s.activeKeysToday || 0) + ' 个 key 在用' },
-    { k: '在线设备', v: s.devices, d: (s.deviceLimited || 0) + ' 个 key 限设备' },
+    { k: '授权总数', v: local.total, d: state.product === 'all' ? '全部 key' : state.product, f: 'all' },
+    { k: '有效', v: local.active, d: '可正常使用', f: 'active' },
+    { k: '今日激活', v: local.todayActivated, d: '今天首次使用', f: 'today', hl: true },
+    { k: '今日新增', v: local.todayCreated, d: '今天创建' },
+    { k: '7 天内到期', v: local.expiringSoon, d: '需要续期', f: 'soon', warn: true },
+    { k: '已到期', v: local.expired, d: '已停止', f: 'expired' },
+    { k: '已停用', v: local.disabled, d: '手动禁用', f: 'disabled' },
+    { k: '从未使用', v: local.neverUsed, d: '还没人用', f: 'never' },
+    { k: '今日请求', v: local.todayRequests, d: local.activeKeysToday + ' 个 key 在用' },
+    { k: '在线设备', v: local.devices, d: limited + ' 个 key 限设备' },
   ]
   $('stats').innerHTML = items.map((it) => `
     <div class="stat ${it.f ? '' : 'plain'} ${it.hl ? 'hl' : ''} ${it.warn ? 'warn' : ''} ${it.f === state.filter ? 'on' : ''}" ${it.f ? 'data-filter="' + it.f + '"' : ''}>
@@ -377,7 +461,7 @@ function visibleRows() {
   const start = todayStart()
   const soon = now + 7 * 86400000
   const q = state.q.toLowerCase()
-  let rows = state.rows.filter((r) => {
+  let rows = productRows().filter((r) => {
     if (q && !(r.key.toLowerCase().includes(q) || String(r.name).toLowerCase().includes(q))) return false
     switch (state.filter) {
       case 'active': return r.enabled && !r.expired
@@ -442,7 +526,7 @@ function renderRows() {
       <td><input type="checkbox" data-pick="1" ${selected.has(r.key) ? 'checked' : ''} /></td>
       <td class="no">${orderOf(r) === Number.MAX_SAFE_INTEGER ? '—' : orderOf(r)}</td>
       <td class="key">${esc(r.key)}</td>
-      <td>${esc(r.name) || '<span class="muted">—</span>'}</td>
+      <td>${esc(r.name) || '<span class="muted">—</span>'}${r.product ? ' <span class="tag">' + esc(r.product) + '</span>' : ''}</td>
       <td>${esc(r.plan) || '<span class="muted">—</span>'}</td>
       <td>${firstSeenCell(r)}</td>
       <td>${fmtDate(r.expiresAt)}</td>
@@ -465,6 +549,7 @@ function renderRows() {
 }
 
 function renderAll() {
+  renderProducts()
   renderStats(state.stats || {})
   renderTrend((state.stats || {}).trend7)
   renderFilterChips()
@@ -590,7 +675,11 @@ $('rows').addEventListener('click', async (e) => {
 $('exportBtn').addEventListener('click', () => { window.location.href = '/admin/api/export' })
 
 // ---- 新建 ----
-$('newBtn').addEventListener('click', () => { $('newErr').textContent = ''; $('newMask').classList.remove('hide') })
+$('newBtn').addEventListener('click', () => {
+  $('newErr').textContent = ''
+  $('fProduct').value = state.product === 'all' ? '' : state.product
+  $('newMask').classList.remove('hide')
+})
 $('dayChips').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-days]')
   if (!b) return
@@ -606,6 +695,7 @@ $('newForm').addEventListener('submit', async (e) => {
   try {
     const body = {
       name: $('fName').value.trim(),
+      product: $('fProduct').value.trim(),
       plan: $('fPlan').value.trim(),
       days: Number($('fDays').value),
       quotaPerMin: Number($('fQuota').value),
@@ -630,6 +720,7 @@ function showCreated(license) {
   $('cSub').value = PUBLIC_BASE + '/pub/' + license.key + '.json'
   $('cKv').innerHTML = [
     ['客户', esc(license.name) || '—'],
+    ['产品', esc(license.product) || '未分类'],
     ['套餐', esc(license.plan) || '—'],
     ['到期', fmtDate(license.expiresAt)],
     ['设备上限', license.deviceLimit || '不限'],
