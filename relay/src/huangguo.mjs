@@ -130,21 +130,68 @@ function cacheSet(key, value) {
   }
 }
 
+// 上游健康统计：后台和 /health 都能看到黄果这条链路的实时状况
+const stats = {
+  lastOkAt: 0,
+  lastErrAt: 0,
+  lastErr: '',
+  lastMs: 0,
+  okCount: 0,
+  errCount: 0,
+  staleServed: 0,
+}
+
 async function cached(key, ttlSec, producer) {
   const hit = cacheGet(key, ttlSec)
   if (hit !== undefined) return hit
+
+  // 过期的旧值留着兜底：上游抖一下不该让客户看到空白
+  const stale = cache.get(key)
   if (inflight.has(key)) return inflight.get(key)
+
+  const started = Date.now()
   const task = (async () => {
     try {
       const value = await producer()
       cacheSet(key, value)
+      stats.lastOkAt = Date.now()
+      stats.lastMs = stats.lastOkAt - started
+      stats.okCount++
       return value
+    } catch (err) {
+      stats.lastErrAt = Date.now()
+      stats.lastErr = String((err && err.message) || err)
+      stats.errCount++
+      if (stale && stale.value !== undefined) {
+        stats.staleServed++
+        console.warn('[huangguo] 上游失败，先返回旧缓存 ' + key + ' → ' + stats.lastErr)
+        return stale.value
+      }
+      throw err
     } finally {
       inflight.delete(key)
     }
   })()
   inflight.set(key, task)
   return task
+}
+
+export function health() {
+  const now = Date.now()
+  const fresh = stats.lastOkAt > 0 && now - stats.lastOkAt < 10 * 60 * 1000
+  return {
+    ok: fresh,
+    lastOkAt: stats.lastOkAt,
+    lastErrorAt: stats.lastErrAt,
+    lastError: stats.lastErr,
+    lastLatencyMs: stats.lastMs,
+    okCount: stats.okCount,
+    errCount: stats.errCount,
+    staleServed: stats.staleServed,
+    ips: ipState.ips,
+    proxy: config.huangguoProxy || '',
+    cacheEntries: cache.size,
+  }
 }
 
 // ---- 基础请求 ------------------------------------------------------------

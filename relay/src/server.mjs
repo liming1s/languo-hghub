@@ -269,6 +269,7 @@ async function handleAdminApi(req, res, url) {
       ok: true,
       data: {
         ...store.stats(),
+        huangguo: hgApi.health(),
         cache: cacheStats(),
         uptimeSec: Math.round((Date.now() - startedAt) / 1000),
         upstream: { site: config.site, api: config.api },
@@ -417,7 +418,12 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (pathname === '/health') {
-      return json(res, 200, { ok: true, uptimeSec: Math.round((Date.now() - startedAt) / 1000), ...cacheStats() })
+      return json(res, 200, {
+        ok: true,
+        uptimeSec: Math.round((Date.now() - startedAt) / 1000),
+        ...cacheStats(),
+        huangguo: hgApi.health(),
+      })
     }
     // 订阅发布目录：manifest.json 与插件 js 放一起，HGhub 填 /pub/<manifest>.json 即可
     if (pathname.startsWith('/pub/')) {
