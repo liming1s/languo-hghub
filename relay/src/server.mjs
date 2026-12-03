@@ -184,7 +184,8 @@ const V1_ROUTES = {
     return getDetail(q.get('id'))
   },
   async play(q) {
-    return getPlay(q.get('id'), q.get('ep'))
+    const codecs = String(q.get('codecs') || '').split(',').filter(Boolean)
+    return getPlay(q.get('id'), q.get('ep'), codecs)
   },
   async license(q, license) {
     return {

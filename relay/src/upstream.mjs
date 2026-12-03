@@ -571,30 +571,38 @@ export async function getDetail(id) {
   })
 }
 
-export async function getPlay(id, episodeId) {
+export async function getPlay(id, episodeId, codecs) {
   const mediaId = String(id || '').trim()
   const ep = parseInt(episodeId, 10)
   if (!/^\d+$/.test(mediaId)) throw new RelayError('INVALID_ARGUMENT', '缺少作品 ID', 400)
   if (!Number.isFinite(ep) || ep <= 0) throw new RelayError('INVALID_ARGUMENT', '分集无效', 400)
 
-  return cached(`play:${mediaId}:${ep}`, config.ttl.play, async () => {
+  // 宿主明确说了不支持 HEVC 才退回 h264；没声明时默认给高清那条
+  const declared = Array.isArray(codecs) ? codecs : []
+  const preferHevc = declared.length === 0 || declared.indexOf('hevc') >= 0
+  const order = preferHevc ? [['hevc', 'HEVC 高清'], ['main', '正片']] : [['main', '正片'], ['hevc', 'HEVC 高清']]
+
+  return cached(`play:${mediaId}:${ep}:${preferHevc ? 'h' : 'm'}`, config.ttl.play, async () => {
     const data = await apiFetch(`/api/videos/${encodeURIComponent(mediaId)}/play?ep=${ep}`)
     const streams = []
     const seen = new Set()
-    for (const [key, url] of [
-      ['main', data && data.video_url],
-      ['hevc', data && data.video_url_hevc],
-    ]) {
+    for (const [key, label] of order) {
+      const url = key === 'hevc' ? data && data.video_url_hevc : data && data.video_url
       if (!url || seen.has(url)) continue
       seen.add(url)
       const stream = {
         url,
         kind: 'media',
         format: /\.m3u8(\?|$)/i.test(url) ? 'hls' : 'progressive',
-        label: key === 'hevc' ? 'HEVC' : '正片',
+        label,
         headers: { Referer: config.site + '/', 'User-Agent': UA },
       }
-      if (key === 'hevc') stream.codec = 'hevc'
+      if (key === 'hevc') {
+        stream.codec = 'hevc'
+        stream.quality = 'high'
+      } else {
+        stream.quality = 'normal'
+      }
       streams.push(stream)
     }
     if (!streams.length) throw new RelayError('CONTENT_LOCKED', '这一集还没放出播放地址，可能尚未更新', 404)

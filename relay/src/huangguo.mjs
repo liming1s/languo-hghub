@@ -764,8 +764,9 @@ export async function getPlay(id, episodeId, codecs) {
   const raw = data && data.streams
   if (!raw || typeof raw !== 'object') throw new RelayError('UPSTREAM_CHANGED', '播放结构已变化', 502)
 
-  const wantHevc = Array.isArray(codecs) && codecs.indexOf('hevc') >= 0
-  const order = wantHevc ? ['hevc', 'main', 'preview'] : ['main', 'hevc', 'preview']
+  const declared = Array.isArray(codecs) ? codecs : []
+  const preferHevc = declared.length === 0 || declared.indexOf('hevc') >= 0
+  const order = preferHevc ? ['hevc', 'main', 'preview'] : ['main', 'hevc', 'preview']
 
   const streams = []
   const seen = new Set()
@@ -777,10 +778,15 @@ export async function getPlay(id, episodeId, codecs) {
       url,
       kind: 'media',
       format: /\.m3u8(\?|$)/i.test(url) ? 'hls' : 'progressive',
-      label: key === 'hevc' ? 'HEVC' : key === 'preview' ? '预览' : '正片',
+      label: key === 'hevc' ? 'HEVC 高清' : key === 'preview' ? '预览' : '正片',
       headers: headers(),
     }
-    if (key === 'hevc') stream.codec = 'hevc'
+    if (key === 'hevc') {
+      stream.codec = 'hevc'
+      stream.quality = 'high'
+    } else {
+      stream.quality = key === 'preview' ? 'low' : 'normal'
+    }
     streams.push(stream)
   }
 

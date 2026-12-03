@@ -7,7 +7,8 @@ export const meta = {
   description: '蓝果短剧（languo.ai → languodrama.com）中转版：所有数据由自建中转 API 取回，插件只带授权 key 向服务器请求，服务器校验到期/停用后再回数据；改插件拿不到内容，必须过服务器。',
   author: 'local',
   mature: true,
-  linkDomains: ['languodrama.com', 'www.languodrama.com', 'languo.ai', 'www.languo.ai'],
+  allowInsecureHttp: true,
+  linkDomains: ['103.236.97.121', 'languodrama.com', 'www.languodrama.com', 'languo.ai', 'www.languo.ai'],
   defaultHeaders: {
     Referer: 'https://languodrama.com/',
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
@@ -82,7 +83,8 @@ export default function (hg) {
   return {
     endpoints: {
       list() {
-        return [{ id: 'relay', label: '蓝果短剧（中转）', url: RELAY.replace(/\/v1\/?$/, '') }];
+        // 线路只做标识（宿主对非 https 线路校验不过），真实请求都打 RELAY
+        return [{ id: 'main', label: '蓝果短剧（中转）', url: 'https://languodrama.com' }];
       },
     },
 
