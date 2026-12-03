@@ -517,6 +517,21 @@ function episodesOf(data) {
     list.push(e)
   }
   list.sort((a, b) => a.episodeNumber - b.episodeNumber)
+
+  // 上游有时只返回已上架的集，声明总数更大；补齐占位，别让前端显示成"只有这几集"
+  const declared = Math.max(
+    numOf(data && data.episode_count) || 0,
+    numOf(data && data.total_episodes) || 0
+  )
+  if (list.length && declared > list.length && declared <= 5000) {
+    const have = new Set(list.map((e) => e.episodeNumber))
+    for (let n = 1; n <= declared; n++) {
+      if (have.has(n)) continue
+      list.push({ id: String(n), index: 0, episodeNumber: n, label: '第' + n + '集', locked: true, lockReason: '暂未更新' })
+    }
+    list.sort((a, b) => a.episodeNumber - b.episodeNumber)
+  }
+
   list.forEach((e, i) => { e.index = i + 1 })
   if (list.length) return list
 
@@ -538,11 +553,16 @@ export async function getDetail(id) {
     if (!item) throw new RelayError('UPSTREAM_CHANGED', '详情数据已变化', 502)
 
     const episodes = episodesOf(data)
+    const declaredCount = Math.max(
+      numOf(data.episode_count) || 0,
+      numOf(data.total_episodes) || 0,
+      episodes.length
+    )
     const detail = {
       ...item,
       playlists: [{ id: 'main', label: '正片', kind: 'main', episodes }],
-      episodeCount: episodes.length,
-      totalEpisodes: episodes.length,
+      episodeCount: declaredCount,
+      totalEpisodes: declaredCount,
     }
     const links = Array.isArray(data.tag_links) ? data.tag_links : []
     const cats = links.map((c) => trim(c && c.name)).filter(Boolean)
