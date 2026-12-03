@@ -19,6 +19,7 @@ import {
   getPlay,
   cacheStats,
 } from './upstream.mjs'
+import * as hgApi from './huangguo.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const publicDir = path.join(here, '..', 'public')
@@ -154,6 +155,45 @@ const V1_ROUTES = {
       daysLeft: Math.max(0, Math.ceil((license.expiresAt - Date.now()) / 86400000)),
       quotaPerMin: license.quotaPerMin,
     }
+  },
+
+  // ---- 黄果短剧中转 ----
+  async 'hg/home'() {
+    return hgApi.getHome()
+  },
+  async 'hg/section'(q) {
+    return hgApi.getSection(q.get('section'), q.get('page'), q.get('limit'))
+  },
+  async 'hg/feed'(q) {
+    return hgApi.getFeed(q.get('page'), q.get('limit'))
+  },
+  async 'hg/categories'() {
+    return hgApi.getCategories()
+  },
+  async 'hg/filters'(q) {
+    return hgApi.getFilters(q.get('category'))
+  },
+  async 'hg/list'(q) {
+    return hgApi.getList(q.get('category'), q.get('page'), q.get('sort'), q.get('limit'))
+  },
+  async 'hg/search'(q) {
+    return hgApi.getSearch(q.get('q'), q.get('page'), q.get('limit'))
+  },
+  async 'hg/trending'() {
+    return hgApi.getTrending()
+  },
+  async 'hg/detail'(q) {
+    return hgApi.getDetail(q.get('id'))
+  },
+  async 'hg/play'(q) {
+    const codecs = String(q.get('codecs') || '').split(',').filter(Boolean)
+    return hgApi.getPlay(q.get('id'), q.get('ep'), codecs)
+  },
+  async 'hg/articles'(q) {
+    return hgApi.getArticles(q.get('page'), q.get('limit'))
+  },
+  async 'hg/article'(q) {
+    return hgApi.getArticle(q.get('id'))
   },
 }
 

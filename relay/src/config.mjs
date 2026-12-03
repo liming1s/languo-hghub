@@ -20,6 +20,10 @@ export const config = {
   // 上游站点
   site: env('UPSTREAM_SITE', 'https://languodrama.com'),
   api: env('UPSTREAM_API', 'https://api1.languotv.com'),
+  huangguoSite: env('UPSTREAM_HUANGGUO', 'https://huangguoai.com'),
+  // 黄果站点在国内被 SNI 阻断：走本机 WARP 的 socks5 出口 + DoH 解析真实 IP
+  huangguoProxy: env('HUANGGUO_PROXY', 'socks5://127.0.0.1:40000'),
+  huangguoIps: env('HUANGGUO_IPS', '99.84.41.9,99.84.41.69,99.84.41.44,99.84.41.30'),
   timeoutMs: Number(env('UPSTREAM_TIMEOUT_MS', 15000)),
 
   // 缓存（秒）
