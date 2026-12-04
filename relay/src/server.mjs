@@ -444,18 +444,9 @@ async function handleHongguoHls(req, res, url) {
       return res.end(rewritten)
     }
 
-    const seg = hg2Hls.getSegment(sid, ep, name)
+    const seg = await hg2Hls.getSegment(sid, ep, name)
     if (!seg) {
-      // 还没转出来，等一会儿再试
-      for (let i = 0; i < 40; i++) {
-        await new Promise((r) => setTimeout(r, 500))
-        const again = hg2Hls.getSegment(sid, ep, name)
-        if (again) {
-          res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Content-Length': again.size, 'Cache-Control': 'no-store' })
-          return fs.createReadStream(again.path).pipe(res)
-        }
-      }
-      return json(res, 504, { ok: false, code: 'SEGMENT_TIMEOUT', message: '分片还没转好' })
+      return json(res, 504, { ok: false, code: 'SEGMENT_TIMEOUT', message: '分片还没转好，请稍后重试' })
     }
     res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Content-Length': seg.size, 'Cache-Control': 'no-store' })
     return fs.createReadStream(seg.path).pipe(res)

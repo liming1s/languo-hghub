@@ -2,6 +2,7 @@
 // relay 只负责调用它、整形数据、并把播放流代理给客户端。
 import { config } from './config.mjs'
 import { RelayError } from './upstream.mjs'
+import { prewarm } from './hongguo-hls.mjs'
 
 const BASE = String(config.hongguoBackend || 'http://127.0.0.1:8000').replace(/\/+$/, '')
 const API_KEY = String(config.hongguoApiKey || '')
@@ -225,6 +226,8 @@ export async function getDetail(id) {
     const desc = String(meta.abstract || meta.abstract_text || '').trim()
     if (desc) detail.description = desc.slice(0, 600)
     if (meta.copyright) detail.tags = [String(meta.copyright)]
+    // 详情页就先把第一集转起来，用户点播放时多半已经就绪
+    if (episodes.length) prewarm(sid, 1)
     return detail
   })
 }

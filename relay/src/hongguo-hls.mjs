@@ -1,5 +1,7 @@
-// 红果 HLS 转码：把 HEVC 源边转成 H.264 的 HLS 分片，播放器首片几秒就能开播
-import { spawn } from 'node:child_process'
+// 红果 HLS 转码：HEVC → H.264
+// 关键点：m3u8 一开始就是「完整」的（含总时长与 #EXT-X-ENDLIST），
+// 播放器时间轴才正确；分片则边转边给，转得比播得快就不会卡。
+import { spawn, execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { config } from './config.mjs'
@@ -8,42 +10,72 @@ import { RelayError } from './upstream.mjs'
 const CACHE_ROOT = config.hg2HlsDir || '/opt/hg2-hls'
 const MAX_CONCURRENT = Number(config.hg2HlsConcurrency || 2)
 const KEEP_DAYS = Number(config.hg2HlsKeepDays || 3)
-
-const jobs = new Map() // key -> { state, dir, proc, startedAt, error }
-let running = 0
-const queue = []
+const SEG_SECONDS = 6
+const TARGET_HEIGHT = Number(config.hg2HlsHeight || 1280)
 
 fs.mkdirSync(CACHE_ROOT, { recursive: true })
+
+const jobs = new Map()
+let running = 0
+const queue = []
 
 const jobKey = (sid, ep) => String(sid) + '_' + String(ep)
 const jobDir = (sid, ep) => path.join(CACHE_ROOT, String(sid), String(ep))
 
-function m3u8Path(sid, ep) {
-  return path.join(jobDir(sid, ep), 'index.m3u8')
+function backendUrl(sid, ep) {
+  const base = String(config.hongguoBackend || 'http://127.0.0.1:8000').replace(/\/+$/, '')
+  return base + '/stream?series_id=' + encodeURIComponent(sid) + '&ep=' + ep
 }
 
-function isReady(sid, ep) {
-  try {
-    const p = m3u8Path(sid, ep)
-    if (!fs.existsSync(p)) return false
-    const text = fs.readFileSync(p, 'utf8')
-    // 有水但没写结束标记，说明还在转
-    return text.includes('#EXT-X-ENDLIST')
-  } catch {
-    return false
+function authHeader() {
+  return 'x-api-key: ' + String(config.hongguoApiKey || '') + '\r\n'
+}
+
+// 读源时长（用于生成完整分片表）
+function probeDuration(sid, ep) {
+  return new Promise((resolve) => {
+    execFile(
+      'ffprobe',
+      [
+        '-v', 'error',
+        '-headers', authHeader(),
+        '-show_entries', 'format=duration',
+        '-of', 'default=nw=1:nk=1',
+        backendUrl(sid, ep),
+      ],
+      { timeout: 40000 },
+      (err, stdout) => {
+        const d = Number(String(stdout || '').trim())
+        resolve(Number.isFinite(d) && d > 0 ? d : 0)
+      }
+    )
+  })
+}
+
+// 生成完整 m3u8（分片数按总时长算，带 ENDLIST）
+function buildPlaylist(sid, ep, duration) {
+  const total = Math.max(1, Math.ceil(duration / SEG_SECONDS))
+  const lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:' + SEG_SECONDS, '#EXT-X-MEDIA-SEQUENCE:0', '#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-INDEPENDENT-SEGMENTS']
+  for (let i = 0; i < total; i++) {
+    const start = i * SEG_SECONDS
+    const dur = Math.min(SEG_SECONDS, duration - start)
+    if (dur <= 0.05) break
+    lines.push('#EXTINF:' + dur.toFixed(3) + ',')
+    lines.push('seg' + String(i).padStart(4, '0') + '.ts')
   }
+  lines.push('#EXT-X-ENDLIST')
+  return lines.join('\n') + '\n'
 }
 
 function startJob(sid, ep) {
   const key = jobKey(sid, ep)
   const existing = jobs.get(key)
-  if (existing && (existing.state === 'running' || existing.state === 'queued')) return existing
-  if (existing && existing.state === 'done') return existing
+  if (existing) return existing
 
   const dir = jobDir(sid, ep)
   fs.mkdirSync(dir, { recursive: true })
 
-  const job = { state: 'queued', dir, proc: null, startedAt: Date.now(), error: null }
+  const job = { state: 'queued', dir, proc: null, startedAt: Date.now(), error: null, duration: 0, segments: 0 }
   jobs.set(key, job)
   queue.push({ key, sid, ep, job })
   pump()
@@ -51,122 +83,154 @@ function startJob(sid, ep) {
 }
 
 function pump() {
-  while (running < MAX_CONCURRENT && queue.length) {
-    const item = queue.shift()
-    run(item)
-  }
+  while (running < MAX_CONCURRENT && queue.length) run(queue.shift())
 }
 
-function run({ key, sid, ep, job }) {
+async function run({ key, sid, ep, job }) {
   running++
-  job.state = 'running'
+  job.state = 'probing'
 
-  const backend = String(config.hongguoBackend || 'http://127.0.0.1:8000').replace(/\/+$/, '')
-  const srcUrl = backend + '/stream?series_id=' + encodeURIComponent(sid) + '&ep=' + ep
-  const outM3u8 = path.join(job.dir, 'index.m3u8')
+  const duration = await probeDuration(sid, ep)
+  job.duration = duration
+
+  if (!duration) {
+    job.state = 'failed'
+    job.error = '拿不到源时长'
+    running--
+    pump()
+    return
+  }
+
+  job.segments = Math.ceil(duration / SEG_SECONDS)
+  fs.writeFileSync(path.join(job.dir, 'index.m3u8'), buildPlaylist(sid, ep, duration), 'utf8')
+  job.state = 'running'
 
   const args = [
     '-hide_banner', '-loglevel', 'error', '-y',
-    '-headers', 'x-api-key: ' + String(config.hongguoApiKey || '') + '\r\n',
-    '-i', srcUrl,
-    '-vf', 'scale=-2:1280',
+    '-headers', authHeader(),
+    '-i', backendUrl(sid, ep),
+    '-vf', 'scale=-2:' + TARGET_HEIGHT,
     '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28', '-profile:v', 'main', '-pix_fmt', 'yuv420p',
+    '-force_key_frames', 'expr:gte(t,n_forced*' + SEG_SECONDS + ')',
+    '-sc_threshold', '0',
     '-c:a', 'aac', '-b:a', '96k', '-ac', '2',
-    '-f', 'hls',
-    '-hls_time', '4',
-    '-hls_list_size', '0',
-    '-hls_segment_filename', path.join(job.dir, 'seg%04d.ts'),
-    '-hls_flags', 'independent_segments',
-    outM3u8,
+    '-f', 'segment',
+    '-segment_time', String(SEG_SECONDS),
+    '-segment_format', 'mpegts',
+    '-reset_timestamps', '1',
+    path.join(job.dir, 'seg%04d.ts'),
   ]
 
   let stderr = ''
   const proc = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] })
   job.proc = proc
-
   proc.stderr.on('data', (d) => {
     stderr += d.toString()
     if (stderr.length > 4000) stderr = stderr.slice(-2000)
   })
-
   proc.on('error', (err) => {
     job.state = 'failed'
     job.error = err.message
     running--
     pump()
   })
-
   proc.on('close', (code) => {
     running--
-    if (code === 0 && fs.existsSync(outM3u8)) {
-      job.state = 'done'
-    } else {
-      job.state = 'failed'
-      job.error = 'ffmpeg 退出码 ' + code + '：' + stderr.slice(-300)
-      console.warn('[hg2-hls] 转码失败 ' + key + ' → ' + job.error)
+    if (job.state !== 'failed') {
+      job.state = code === 0 ? 'done' : 'failed'
+      if (code !== 0) job.error = 'ffmpeg 退出码 ' + code + '：' + stderr.slice(-200)
     }
     pump()
   })
 }
 
-// 等 m3u8 出现（首片生成即可开播）
-async function waitForPlaylist(sid, ep, timeoutMs = 45000) {
-  const p = m3u8Path(sid, ep)
+function readPlaylist(sid, ep) {
+  try {
+    return fs.readFileSync(path.join(jobDir(sid, ep), 'index.m3u8'), 'utf8')
+  } catch {
+    return null
+  }
+}
+
+// 等到分片表生成（含 ENDLIST），最多等这么久
+async function waitPlaylist(sid, ep, timeoutMs = 60000) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    if (fs.existsSync(p)) {
-      const text = fs.readFileSync(p, 'utf8')
-      if (text.includes('#EXTINF')) return text
-    }
+    const text = readPlaylist(sid, ep)
+    if (text && text.includes('#EXT-X-ENDLIST')) return text
     const job = jobs.get(jobKey(sid, ep))
     if (job && job.state === 'failed') throw new RelayError('TRANSCODE_FAILED', '转码失败：' + (job.error || '未知'), 502)
-    await new Promise((r) => setTimeout(r, 400))
+    await new Promise((r) => setTimeout(r, 300))
   }
-  throw new RelayError('TRANSCODE_TIMEOUT', '转码超时，请稍后重试', 504)
+  const text = readPlaylist(sid, ep)
+  if (text) return text
+  throw new RelayError('TRANSCODE_TIMEOUT', '转码启动超时，请重试', 504)
 }
 
 export async function getPlaylist(sid, ep) {
   if (!/^\d+$/.test(String(sid))) throw new RelayError('INVALID_ARGUMENT', 'series_id 不合法', 400)
   const n = Math.max(1, parseInt(ep, 10) || 1)
 
-  if (!isReady(sid, n)) startJob(sid, n)
-  const text = await waitForPlaylist(sid, n)
-  return text
+  const job = jobs.get(jobKey(sid, n))
+  if (!job || job.state === 'failed') startJob(sid, n)
+  return await waitPlaylist(sid, n)
 }
 
-export function getSegment(sid, ep, name) {
+// 分片：没转好就等一会儿（转得比播得快，正常不会等太久）
+export async function getSegment(sid, ep, name) {
   if (!/^seg\d+\.ts$/.test(name)) return null
   const p = path.join(jobDir(sid, ep), name)
+  for (let i = 0; i < 60; i++) {
+    try {
+      const stat = fs.statSync(p)
+      if (stat.size > 0) return { path: p, size: stat.size }
+    } catch {
+      /* 继续等 */
+    }
+    const job = jobs.get(jobKey(sid, ep))
+    if (job && job.state === 'failed') return null
+    if (job && job.state === 'queued') startJob(sid, ep)
+    await new Promise((r) => setTimeout(r, 500))
+  }
+  return null
+}
+
+export function prewarm(sid, ep) {
   try {
-    const stat = fs.statSync(p)
-    return { path: p, size: stat.size }
+    startJob(sid, Math.max(1, parseInt(ep, 10) || 1))
   } catch {
-    return null
+    /* 预热失败无所谓 */
   }
 }
 
 export function status() {
   const rows = []
   for (const [key, job] of jobs) {
-    rows.push({ key, state: job.state, error: job.error, ageSec: Math.round((Date.now() - job.startedAt) / 1000) })
+    rows.push({
+      key,
+      state: job.state,
+      segs: job.segments,
+      durSec: Math.round(job.duration),
+      ageSec: Math.round((Date.now() - job.startedAt) / 1000),
+      error: job.error,
+    })
   }
-  return { running, queued: queue.length, jobs: rows.slice(-20), cacheRoot: CACHE_ROOT }
+  return { running, queued: queue.length, jobs: rows.slice(-30) }
 }
 
-// 清理过期缓存
 export function cleanup(maxAgeDays = KEEP_DAYS) {
   const cutoff = Date.now() - maxAgeDays * 86400000
   let removed = 0
   try {
     for (const sid of fs.readdirSync(CACHE_ROOT)) {
       const sidDir = path.join(CACHE_ROOT, sid)
-      let stat
+      let st
       try {
-        stat = fs.statSync(sidDir)
+        st = fs.statSync(sidDir)
       } catch {
         continue
       }
-      if (!stat.isDirectory()) continue
+      if (!st.isDirectory()) continue
       for (const ep of fs.readdirSync(sidDir)) {
         const dir = path.join(sidDir, ep)
         try {
@@ -177,11 +241,6 @@ export function cleanup(maxAgeDays = KEEP_DAYS) {
         } catch {
           /* 忽略 */
         }
-      }
-      try {
-        if (fs.readdirSync(sidDir).length === 0) fs.rmdirSync(sidDir)
-      } catch {
-        /* 忽略 */
       }
     }
   } catch {
@@ -214,5 +273,5 @@ export function diskUsage() {
     }
   }
   walk(CACHE_ROOT)
-  return { bytes, files, mb: Math.round(bytes / 1024 / 1024) }
+  return { files, mb: Math.round(bytes / 1024 / 1024) }
 }
