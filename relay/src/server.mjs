@@ -1,4 +1,5 @@
 import http from 'node:http'
+import https from 'node:https'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -375,8 +376,8 @@ const V1_ROUTES = {
   async 'av591/detail'(q) {
     return av591Api.getDetail(q.get('id'))
   },
-  async 'av591/play'(q) {
-    return av591Api.getPlay(q.get('id'))
+  async 'av591/play'(q, license) {
+    return av591Api.getPlay(q.get('id'), config.publicBase, license.key)
   },
 
   // ---- 红果短剧中转 ----
@@ -556,6 +557,73 @@ async function serveHongguoMp4(req, res, url) {
     console.error('[hg2/mp4]', err)
     return json(res, 500, { ok: false, code: 'INTERNAL', message: '转码服务异常' })
   }
+}
+
+// 591AV 流代理：relay 自己去跟 302、带 Referer，客户端只连 relay
+async function serve591Stream(req, res, url) {
+  const m = url.pathname.match(/^\/v1\/av591\/stream\/([a-z0-9]+)$/i)
+  if (!m) return json(res, 404, { ok: false, code: 'NO_ROUTE', message: '没有这个资源' })
+  const vid = m[1]
+
+  const rawKey = url.searchParams.get('k') || req.headers['x-license-key'] || ''
+  const verdict = store.verifyKey(rawKey, { ip: clientIp(req) })
+  if (!verdict.ok) {
+    return json(res, verdict.status || 403, { ok: false, code: verdict.code, message: verdict.message })
+  }
+
+  let target
+  try {
+    target = await av591Api.resolveStream(vid)
+  } catch (err) {
+    if (err instanceof RelayError) return json(res, err.status, { ok: false, code: err.code, message: err.message })
+    return json(res, 502, { ok: false, code: 'UPSTREAM_ERROR', message: '取流失败' })
+  }
+
+  const headers = { ...target.headers }
+  if (req.headers.range) headers.Range = String(req.headers.range)
+
+  const upstream = https.request(
+    target.url,
+    { method: 'GET', headers },
+    (up) => {
+      // 上游可能还有一跳，继续跟
+      if (up.statusCode >= 300 && up.statusCode < 400 && up.headers.location) {
+        const next = new URL(up.headers.location, target.url).toString()
+        const u2 = https.request(next, { method: 'GET', headers }, (up2) => pipeUpstream(up2))
+        u2.on('error', () => failUpstream())
+        u2.end()
+        return
+      }
+      pipeUpstream(up)
+    }
+  )
+
+  function pipeUpstream(up) {
+    const out = {
+      'Content-Type': up.headers['content-type'] || 'application/vnd.apple.mpegurl',
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-store',
+      'Access-Control-Allow-Origin': '*',
+    }
+    if (up.headers['content-length']) out['Content-Length'] = up.headers['content-length']
+    if (up.headers['content-range']) out['Content-Range'] = up.headers['content-range']
+    res.writeHead(up.statusCode || 200, out)
+    up.pipe(res)
+    store.recordRequest(verdict.license, { path: 'av591/stream', status: up.statusCode || 200, ms: 0, ip: clientIp(req) })
+  }
+
+  function failUpstream() {
+    try {
+      res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, code: 'UPSTREAM_ERROR', message: '取流失败' }))
+    } catch {
+      /* 头已经发出去了 */
+    }
+  }
+
+  upstream.on('error', () => failUpstream())
+  res.on('close', () => upstream.destroy())
+  upstream.end()
 }
 
 async function handleV1(req, res, url) {
@@ -838,6 +906,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (pathname.startsWith('/v1/hg2/hls/')) return await handleHongguoHls(req, res, url)
     if (pathname.startsWith('/v1/hg2/mp4/')) return await serveHongguoMp4(req, res, url)
+    if (pathname.startsWith('/v1/av591/stream/')) return await serve591Stream(req, res, url)
     if (pathname === '/v1/hg2/stream') return await proxyHongguoStream(req, res, url)
     if (pathname.startsWith('/v1/')) return await handleV1(req, res, url)
     // 对外发布的远端签名授权文件：把 xxx.json 放进 data/licenses-published/ 即可公网访问

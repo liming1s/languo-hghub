@@ -102,7 +102,7 @@ async function cached(key, ttlSec, producer) {
   return task
 }
 
-async function fetchHtml(path, timeoutMs = 20000) {
+async function fetchHtml(path, timeoutMs = 25000) {
   const url = path.startsWith('http') ? path : SITE + path
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -290,58 +290,72 @@ export async function getDetail(id) {
   })
 }
 
-export async function getPlay(id) {
+// 解析出真实的取流地址（跟随 302，带 Referer），供 relay 代理用
+export async function resolveStream(id) {
   const vid = trim(id)
   if (!/^[a-z0-9]+$/i.test(vid)) throw new RelayError('INVALID_ARGUMENT', '影片 ID 不合法', 400)
 
-  // 取流地址带时间戳签名，每次现取
-  const html = await fetchHtml('/v/' + vid + '/')
-  const m = html.match(/var\s+stream\s*=\s*'([^']+)'/)
-  if (!m) throw new RelayError('CONTENT_LOCKED', '这个影片没有取到播放地址', 404)
-
-  const streamUrl = m[1].replace(/\\\//g, '/')
-  if (!/^https?:\/\//i.test(streamUrl)) {
-    throw new RelayError('CONTENT_LOCKED', '播放地址格式异常', 404)
-  }
-
-  // 上游首跳是 302，不带 Referer 会拿到占位清单：这里先把跳转跟完，给客户端真实地址
-  let finalUrl = streamUrl
-  let isPlaylist = null
-  try {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 15000)
-    const res = await fetch(streamUrl, {
-      headers: { 'User-Agent': UA, Referer: SITE + '/' },
-      redirect: 'follow',
-      signal: controller.signal,
-    })
-    clearTimeout(timer)
-    if (res.ok) {
-      finalUrl = res.url || streamUrl
-      const text = await res.text()
-      isPlaylist = text.indexOf('#EXTM3U') === 0
+  return cached('av591:stream:' + vid, 60, async () => {
+    let html = ''
+    let m = null
+    for (let attempt = 0; attempt < 3; attempt++) {
+      html = await fetchHtml('/v/' + vid + '/')
+      m = html.match(/var\s+stream\s*=\s*['"]([^'"]+)['"]/)
+      if (m) break
+      await new Promise((r) => setTimeout(r, 500))
     }
-  } catch {
-    /* 探不通就用原地址，交给播放器重试 */
-  }
+    if (!m) throw new RelayError('CONTENT_LOCKED', '这个影片没有取到播放地址（站点可能限流，稍后重试）', 404)
 
-  if (isPlaylist === false) {
-    throw new RelayError('CONTENT_LOCKED', '取流返回的不是播放列表，请稍后重试', 404)
-  }
+    const streamUrl = m[1].replace(/\\\//g, '/')
+    if (!/^https?:\/\//i.test(streamUrl)) {
+      throw new RelayError('CONTENT_LOCKED', '播放地址格式异常', 404)
+    }
 
-  const streams = [
-    {
+    // 跟完 302 拿真实 CDN 地址（不带 Referer 会拿到占位清单）
+    let finalUrl = streamUrl
+    try {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 15000)
+      const res = await fetch(streamUrl, {
+        headers: { 'User-Agent': UA, Referer: SITE + '/' },
+        redirect: 'follow',
+        signal: controller.signal,
+      })
+      clearTimeout(timer)
+      if (res.ok) finalUrl = res.url || streamUrl
+    } catch {
+      /* 探不通就用原地址，relay 代理时还能再跟一次 */
+    }
+
+    return {
       url: finalUrl,
-      kind: 'media',
-      format: /\.m3u8(\?|$)/i.test(finalUrl) || isPlaylist ? 'hls' : 'progressive',
-      label: '正片',
       headers: { Referer: SITE + '/', 'User-Agent': UA },
-    },
-  ]
+      expiresAt: expiryOf(finalUrl) || expiryOf(streamUrl),
+    }
+  })
+}
 
-  const out = { streams }
-  const exp = expiryOf(finalUrl) || expiryOf(streamUrl)
-  if (exp) out.expiresAt = exp
+export async function getPlay(id, publicBase, licenseKey) {
+  const vid = trim(id)
+  if (!/^[a-z0-9]+$/i.test(vid)) throw new RelayError('INVALID_ARGUMENT', '影片 ID 不合法', 400)
+
+  // 先探一次，确认能取到地址（拿不到就直接报错，别让客户端黑屏等）
+  const info = await resolveStream(vid)
+
+  const base = String(publicBase || '').replace(/\/+$/, '')
+  const url = base + '/v1/av591/stream/' + vid + '?k=' + encodeURIComponent(licenseKey)
+
+  const out = {
+    streams: [
+      {
+        url,
+        kind: 'media',
+        format: 'hls',
+        label: '正片',
+      },
+    ],
+  }
+  if (info.expiresAt) out.expiresAt = info.expiresAt
   return out
 }
 
