@@ -24,6 +24,8 @@ export const config = {
   // 黄果站点在国内被 SNI 阻断：走本机 WARP 的 socks5 出口 + DoH 解析真实 IP
   huangguoProxy: env('HUANGGUO_PROXY', 'socks5://127.0.0.1:40000'),
   huangguoIps: env('HUANGGUO_IPS', '99.84.41.9,99.84.41.69,99.84.41.44,99.84.41.30'),
+  // 插件里要写死的中转地址（客户端从这里取数据），换域名只改这一处
+  publicBase: env('PUBLIC_BASE', 'http://103.236.97.121:23920'),
   timeoutMs: Number(env('UPSTREAM_TIMEOUT_MS', 15000)),
 
   // 缓存（秒）

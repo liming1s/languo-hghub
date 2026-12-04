@@ -19,7 +19,7 @@ export const meta = {
 // ── 部署后改这两行 ────────────────────────────────────────────────────────
 // RELAY：你的中转服务地址（末尾的 /v1 必须保留）
 // LICENSE_KEY：后台给每个客户生成的 key
-const RELAY = 'https://relay.example.com/v1';
+const RELAY = 'http://103.236.97.121:23920/v1';
 const LICENSE_KEY = 'LG-XXXX-XXXX';
 
 const VIDEO_HREF_RE = /\/video\/(\d+)\//;

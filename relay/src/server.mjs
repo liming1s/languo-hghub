@@ -112,7 +112,12 @@ function generateSubscription(name) {
   }
 
   if (m[3] === 'js') {
-    return { type: 'text/javascript; charset=utf-8', body: tpl.split('__KEY__').join(key) }
+    // 中转地址以配置为准，模板里即使还留着占位符也能纠正过来
+    const relayBase = String(config.publicBase || '').replace(/\/+$/, '')
+    const body = tpl
+      .split('__KEY__').join(key)
+      .replace(/const RELAY = '[^']*';/, "const RELAY = '" + relayBase + "/v1';")
+    return { type: 'text/javascript; charset=utf-8', body }
   }
 
   const versionMatch = /version:\s*'([^']+)'/.exec(tpl)
