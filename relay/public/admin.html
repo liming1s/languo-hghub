@@ -540,6 +540,7 @@ function renderRows() {
           <button class="btn sm" data-act="extend" data-days="90">+90天</button>
           <button class="btn sm" data-act="extend" data-days="365">+1年</button>
           <button class="btn sm" data-act="toggle">${r.enabled ? '停用' : '启用'}</button>
+          <button class="btn sm" data-act="sub">复制订阅</button>
           <button class="btn sm" data-act="detail">详情</button>
           <button class="btn sm danger" data-act="delete">删除</button>
         </div>
@@ -667,6 +668,15 @@ $('rows').addEventListener('click', async (e) => {
       refresh()
     } else if (act === 'detail') {
       await openDetail(key)
+    } else if (act === 'sub') {
+      const row = state.rows.find((r) => r.key === key)
+      const url = PUBLIC_BASE + '/pub/' + subPrefixOf(row && row.product) + key + '.json'
+      try {
+        await navigator.clipboard.writeText(url)
+        toast('订阅链接已复制：' + url)
+      } catch {
+        prompt('订阅链接（手动复制）', url)
+      }
     }
   } catch (err) { toast(err.message) }
 })
@@ -715,15 +725,22 @@ $('newForm').addEventListener('submit', async (e) => {
   } catch (err) { $('newErr').textContent = err.message }
 })
 
+function subPrefixOf(product) {
+  const p = String(product || '')
+  if (/黄果/.test(p)) return 'hg-'
+  if (/155/.test(p)) return 'zy-'
+  return ''
+}
+
 function showCreated(license) {
   $('cKey').value = license.key
-  $('cSub').value = PUBLIC_BASE + '/pub/' + license.key + '.json'
+  $('cSub').value = PUBLIC_BASE + '/pub/' + subPrefixOf(license.product) + license.key + '.json'
   $('cKv').innerHTML = [
     ['客户', esc(license.name) || '—'],
     ['产品', esc(license.product) || '未分类'],
     ['套餐', esc(license.plan) || '—'],
     ['到期', fmtDate(license.expiresAt)],
-    ['设备上限', license.deviceLimit || '不限'],
+    ['设备上限', license.deviceLimit ? license.deviceLimit + ' 台' : '不限'],
   ].map(([k, v]) => `<div class="k">${k}</div><div>${v}</div>`).join('')
   $('createdMask').classList.remove('hide')
 }
