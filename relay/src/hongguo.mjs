@@ -229,23 +229,23 @@ export async function getDetail(id) {
   })
 }
 
-// 播放：给客户端一个 relay 自己的地址，由 relay 去后端取解密流
+// 播放：源是 HEVC，宿主解不了，所以给 HLS（服务器边转边播），客户端不需要任何 header
 export async function getPlay(id, episodeId, publicBase, licenseKey) {
   const sid = String(id || '').trim()
   if (!/^\d+$/.test(sid)) throw new RelayError('INVALID_ARGUMENT', '作品 ID 不合法', 400)
   const ep = Math.max(1, parseInt(episodeId, 10) || 1)
 
   const base = String(publicBase || '').replace(/\/+$/, '')
-  const url = base + '/v1/hg2/stream?series_id=' + encodeURIComponent(sid) + '&ep=' + ep + '&k=' + encodeURIComponent(licenseKey)
+  const m3u8 = base + '/v1/hg2/hls/' + sid + '/' + ep + '/index.m3u8?k=' + encodeURIComponent(licenseKey)
 
   return {
     streams: [
       {
-        url,
+        url: m3u8,
         kind: 'media',
-        format: 'progressive',
+        format: 'hls',
         label: '高清',
-        mimeType: 'video/mp4',
+        mimeType: 'application/vnd.apple.mpegurl',
       },
     ],
   }

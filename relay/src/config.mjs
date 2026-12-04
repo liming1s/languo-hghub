@@ -30,6 +30,10 @@ export const config = {
   hongguoBackend: env('HONGGUO_BACKEND', 'http://127.0.0.1:8000'),
   hongguoApiKey: env('HONGGUO_API_KEY', ''),
   hongguoProduct: env('HONGGUO_PRODUCT', '红果短剧'),
+  // 红果源是 HEVC，宿主（WebView2）解不了，必须转成 H.264 的 HLS
+  hg2HlsDir: env('HG2_HLS_DIR', '/opt/hg2-hls'),
+  hg2HlsConcurrency: Number(env('HG2_HLS_CONCURRENCY', 2)),
+  hg2HlsKeepDays: Number(env('HG2_HLS_KEEP_DAYS', 3)),
   timeoutMs: Number(env('UPSTREAM_TIMEOUT_MS', 15000)),
 
   // 缓存（秒）

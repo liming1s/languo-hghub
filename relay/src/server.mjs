@@ -22,6 +22,7 @@ import {
 import * as hgApi from './huangguo.mjs'
 import * as zy155Api from './zy155.mjs'
 import * as hg2Api from './hongguo.mjs'
+import * as hg2Hls from './hongguo-hls.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const publicDir = path.join(here, '..', 'public')
@@ -409,6 +410,62 @@ async function proxyHongguoStream(req, res, url) {
   upstream.end()
 }
 
+// 红果 HLS：/v1/hg2/hls/<sid>/<ep>/index.m3u8 与 /seg0001.ts
+// 首片几秒就能开播，其余分片边转边给；key 放在 query 里（播放器不带自定义头）
+async function handleHongguoHls(req, res, url) {
+  const m = url.pathname.match(/^\/v1\/hg2\/hls\/(\d+)\/(\d+)\/(index\.m3u8|seg\d+\.ts)$/)
+  if (!m) return json(res, 404, { ok: false, code: 'NO_ROUTE', message: '没有这个分片' })
+
+  const sid = m[1]
+  const ep = m[2]
+  const name = m[3]
+
+  const rawKey = url.searchParams.get('k') || req.headers['x-license-key'] || ''
+  const verdict = store.verifyKey(rawKey, { ip: clientIp(req) })
+  if (!verdict.ok) {
+    return json(res, verdict.status || 403, { ok: false, code: verdict.code, message: verdict.message })
+  }
+
+  try {
+    if (name === 'index.m3u8') {
+      const text = await hg2Hls.getPlaylist(sid, ep)
+      // 播放器解析相对分片地址时会丢掉 query，所以这里改写成带 key 的绝对地址
+      const base = String(config.publicBase || '').replace(/\/+$/, '') + '/v1/hg2/hls/' + sid + '/' + ep + '/'
+      const suffix = '?k=' + encodeURIComponent(rawKey || '')
+      const rewritten = text
+        .split('\n')
+        .map((line) => {
+          const t = line.trim()
+          if (!t || t.startsWith('#')) return line
+          return base + t + suffix
+        })
+        .join('\n')
+      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' })
+      return res.end(rewritten)
+    }
+
+    const seg = hg2Hls.getSegment(sid, ep, name)
+    if (!seg) {
+      // 还没转出来，等一会儿再试
+      for (let i = 0; i < 40; i++) {
+        await new Promise((r) => setTimeout(r, 500))
+        const again = hg2Hls.getSegment(sid, ep, name)
+        if (again) {
+          res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Content-Length': again.size, 'Cache-Control': 'no-store' })
+          return fs.createReadStream(again.path).pipe(res)
+        }
+      }
+      return json(res, 504, { ok: false, code: 'SEGMENT_TIMEOUT', message: '分片还没转好' })
+    }
+    res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Content-Length': seg.size, 'Cache-Control': 'no-store' })
+    return fs.createReadStream(seg.path).pipe(res)
+  } catch (err) {
+    if (err instanceof RelayError) return json(res, err.status, { ok: false, code: err.code, message: err.message })
+    console.error('[hg2/hls]', err)
+    return json(res, 500, { ok: false, code: 'INTERNAL', message: '转码服务异常' })
+  }
+}
+
 async function handleV1(req, res, url) {
   const name = url.pathname.replace(/^\/v1\//, '')
   const route = V1_ROUTES[name]
@@ -687,6 +744,7 @@ const server = http.createServer(async (req, res) => {
         allowed: ipAllowed(req),
       })
     }
+    if (pathname.startsWith('/v1/hg2/hls/')) return await handleHongguoHls(req, res, url)
     if (pathname === '/v1/hg2/stream') return await proxyHongguoStream(req, res, url)
     if (pathname.startsWith('/v1/')) return await handleV1(req, res, url)
     // 对外发布的远端签名授权文件：把 xxx.json 放进 data/licenses-published/ 即可公网访问
