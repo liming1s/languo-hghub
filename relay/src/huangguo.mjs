@@ -142,6 +142,9 @@ const stats = {
 }
 
 async function cached(key, ttlSec, producer) {
+  // ttl <= 0 表示不缓存（播放地址带 auth_key，不能复用）
+  if (!(ttlSec > 0)) return producer()
+
   const hit = cacheGet(key, ttlSec)
   if (hit !== undefined) return hit
 
@@ -491,7 +494,8 @@ function authExpiryOf(url) {
   if (!m) return null
   const ts = Number(m[1])
   if (!Number.isFinite(ts) || ts <= 0) return null
-  return ts * 1000 + 10 * 60 * 1000
+  // 同上：时间戳是签发时刻，按 5 分钟报过期时间
+  return ts * 1000 + 5 * 60 * 1000
 }
 
 function sortQuery(query, sort) {
@@ -826,7 +830,7 @@ export async function getPlay(id, episodeId, codecs) {
     const t = authExpiryOf(s.url)
     if (t != null && (expireMs == null || t < expireMs)) expireMs = t
   }
-  if (expireMs != null) expireMs -= 60 * 1000
+  if (expireMs != null) expireMs -= 120 * 1000
   if (expireMs != null && expireMs > Date.now()) out.expiresAt = expireMs
   return out
 }

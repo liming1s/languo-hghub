@@ -31,7 +31,7 @@ export const config = {
     home: Number(env('CACHE_HOME_SEC', 300)),
     list: Number(env('CACHE_LIST_SEC', 120)),
     detail: Number(env('CACHE_DETAIL_SEC', 60)),
-    play: Number(env('CACHE_PLAY_SEC', 30)),
+    play: Number(env('CACHE_PLAY_SEC', 0)),
   },
 
   // 授权默认值

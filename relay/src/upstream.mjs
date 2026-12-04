@@ -80,6 +80,9 @@ function cacheSet(key, value) {
 }
 
 async function cached(key, ttlSec, producer) {
+  // ttl <= 0 表示不缓存：播放地址里带 auth_key，缓存旧地址会让客户端拿到过期链接
+  if (!(ttlSec > 0)) return producer()
+
   const hit = cacheGet(key, ttlSec)
   if (hit !== undefined) return hit
   if (inflight.has(key)) return inflight.get(key)
@@ -336,7 +339,9 @@ function authExpiryOf(url) {
   if (!m) return null
   const ts = Number(m[1])
   if (!Number.isFinite(ts) || ts <= 0) return null
-  return ts * 1000 + 10 * 60 * 1000 - 60 * 1000
+  // auth_key 里的时间戳是签发时刻，CDN 给的有效期约 5~10 分钟；
+  // 这里按 5 分钟报给宿主，宁可让它早点换新，也别拖到过期才发现
+  return ts * 1000 + 5 * 60 * 1000
 }
 
 // ---- 对外能力 ------------------------------------------------------------
