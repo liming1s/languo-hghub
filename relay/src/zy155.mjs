@@ -1,14 +1,31 @@
-// 155资源站中转：苹果CMS 采集接口（ac=list / ac=detail）在服务端抓取并整形
+// 苹果CMS 采集站中转（155资源站、爱奇艺资源站等结构相同，共用一套逻辑）
+// ac=list / ac=detail 两套接口，vod_play_url 用 $$$ 分组、# 分集
 import { RelayError } from './upstream.mjs'
 
-const APIS = [
-  'https://155api.com/api.php/provide/vod/',
-  'https://www.155api.com/api.php/provide/vod/',
-]
+const SITES = {
+  zy155: {
+    name: '155资源站',
+    apis: [
+      'https://155api.com/api.php/provide/vod/',
+      'https://www.155api.com/api.php/provide/vod/',
+    ],
+  },
+  iqy: {
+    name: '爱奇艺资源站',
+    apis: [
+      'https://iqiyizyapi.com/api.php/provide/vod/',
+      'https://iqiyizy.com/api.php/provide/vod/',
+    ],
+  },
+}
 
-const HOME_TYPES = ['10', '9', '33', '38']
+const DEFAULT_SITE = 'zy155'
 const TODAY_HOURS = '24'
 const MIRROR_NUMBERS = ['2603', '2604', '2605', '2607', '2609', '2610', '2611', '2612']
+
+function siteOf(key) {
+  return SITES[key] || SITES[DEFAULT_SITE]
+}
 
 const norm = (s) => (typeof s === 'string' ? s : '')
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : undefined)
@@ -57,7 +74,8 @@ async function cached(key, ttlSec, producer) {
 }
 
 // ---- 接口调用 ----
-async function call(query) {
+async function call(query, siteKey = DEFAULT_SITE) {
+  const site = siteOf(siteKey)
   const qs = new URLSearchParams()
   for (const [k, v] of Object.entries(query || {})) {
     if (v === undefined || v === null || v === '') continue
@@ -66,7 +84,7 @@ async function call(query) {
   const suffix = qs.toString() ? '?' + qs.toString() : ''
 
   let lastErr = null
-  for (const base of APIS) {
+  for (const base of site.apis) {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 15000)
     try {
@@ -78,29 +96,30 @@ async function call(query) {
         signal: controller.signal,
       })
       if (!res.ok) {
-        lastErr = new RelayError('UPSTREAM_ERROR', '155资源站采集接口返回 ' + res.status, 502)
+        lastErr = new RelayError('UPSTREAM_ERROR', site.name + '采集接口返回 ' + res.status, 502)
         continue
       }
       const data = await res.json()
       if (!data || typeof data !== 'object' || !Array.isArray(data.list)) {
-        lastErr = new RelayError('UPSTREAM_CHANGED', '155资源站采集接口返回结构已变化', 502)
+        lastErr = new RelayError('UPSTREAM_CHANGED', site.name + '采集接口返回结构已变化', 502)
         continue
       }
       if (Number(data.code) !== 1) {
-        lastErr = new RelayError('UPSTREAM_ERROR', norm(data.msg) || '155资源站拒绝了请求', 502)
+        lastErr = new RelayError('UPSTREAM_ERROR', norm(data.msg) || site.name + '拒绝了请求', 502)
         continue
       }
       return data
     } catch (err) {
-      lastErr = new RelayError('UPSTREAM_ERROR', '155资源站连不上：' + err.message, 502)
+      lastErr = new RelayError('UPSTREAM_ERROR', site.name + '连不上：' + err.message, 502)
     } finally {
       clearTimeout(timer)
     }
   }
-  throw lastErr || new RelayError('UPSTREAM_ERROR', '155资源站采集接口不可用', 502)
+  throw lastErr || new RelayError('UPSTREAM_ERROR', site.name + '采集接口不可用', 502)
 }
 
-const callCached = (query, ttlSec) => cached('zy155:' + JSON.stringify(query), ttlSec, () => call(query))
+const callCached = (query, ttlSec, siteKey = DEFAULT_SITE) =>
+  cached('apicms:' + siteKey + ':' + JSON.stringify(query), ttlSec, () => call(query, siteKey))
 
 // ---- 数据整形 ----
 function imageOf(raw) {
@@ -192,8 +211,8 @@ const cursorPage = (c) => {
   return Number.isInteger(n) && n > 0 ? n : 1
 }
 
-async function detailRow(id) {
-  const data = await callCached({ ac: 'detail', ids: id }, 60)
+async function detailRow(id, siteKey = DEFAULT_SITE) {
+  const data = await callCached({ ac: 'detail', ids: id }, 60, siteKey)
   const list = data.list || []
   const found = list.find((r) => String(r.vod_id) === String(id)) || list[0]
   if (!found) throw new RelayError('NOT_FOUND', '作品不存在', 404)
@@ -201,19 +220,24 @@ async function detailRow(id) {
 }
 
 // ---- 对外能力 ----
-export async function getHome() {
-  return cached('zy155:home', 300, async () => {
-    const base = await callCached({ ac: 'list', pg: 1 }, 300)
+export async function getHome(siteKey = DEFAULT_SITE) {
+  return cached('apicms:' + siteKey + ':home', 300, async () => {
+    const base = await callCached({ ac: 'list', pg: 1 }, 300, siteKey)
     const classes = Array.isArray(base.class) ? base.class : []
     const labelOf = (id) => {
       const hit = classes.find((c) => String(c.type_id) === String(id))
       return norm(hit && hit.type_name)
     }
 
-    const wanted = HOME_TYPES.filter((id) => labelOf(id))
+    // 取父栏目（type_pid=0）的前 4 个做分区，各站点通用
+    const wanted = classes
+      .filter((c) => Number(c.type_pid) === 0 && norm(c.type_name))
+      .slice(0, 4)
+      .map((c) => String(c.type_id))
+
     const [today, ...rows] = await Promise.all([
-      callCached({ ac: 'detail', h: TODAY_HOURS, pg: 1 }, 300).catch(() => null),
-      ...wanted.map((id) => callCached({ ac: 'list', t: id, pg: 1 }, 300).catch(() => null)),
+      callCached({ ac: 'detail', h: TODAY_HOURS, pg: 1 }, 300, siteKey).catch(() => null),
+      ...wanted.map((id) => callCached({ ac: 'list', t: id, pg: 1 }, 300, siteKey).catch(() => null)),
     ])
 
     const sections = []
@@ -236,19 +260,19 @@ export async function getHome() {
   })
 }
 
-export async function getSection(sectionId, page) {
+export async function getSection(sectionId, page, siteKey = DEFAULT_SITE) {
   const id = String(sectionId || '')
   const pg = cursorPage(page)
-  if (id === 'latest') return pageOf(await callCached({ ac: 'detail', pg }, 120), pg)
-  if (id === 'today') return pageOf(await callCached({ ac: 'detail', h: TODAY_HOURS, pg }, 120), pg)
+  if (id === 'latest') return pageOf(await callCached({ ac: 'detail', pg }, 120, siteKey), pg)
+  if (id === 'today') return pageOf(await callCached({ ac: 'detail', h: TODAY_HOURS, pg }, 120, siteKey), pg)
   const m = id.match(/^t(\d+)$/)
   if (!m) return { items: [], next: null }
-  return pageOf(await callCached({ ac: 'detail', t: m[1], pg }, 120), pg)
+  return pageOf(await callCached({ ac: 'detail', t: m[1], pg }, 120, siteKey), pg)
 }
 
-export async function getCategories() {
-  return cached('zy155:cats', 1800, async () => {
-    const data = await callCached({ ac: 'list', pg: 1 }, 1800)
+export async function getCategories(siteKey = DEFAULT_SITE) {
+  return cached('apicms:' + siteKey + ':cats', 1800, async () => {
+    const data = await callCached({ ac: 'list', pg: 1 }, 1800, siteKey)
     const classes = Array.isArray(data.class) ? data.class : []
     const out = [{ id: 'all', label: '最新更新' }]
     for (const c of classes) {
@@ -262,26 +286,26 @@ export async function getCategories() {
   })
 }
 
-export async function getList(categoryId, page) {
+export async function getList(categoryId, page, siteKey = DEFAULT_SITE) {
   const id = String(categoryId || '').trim() || 'all'
   const pg = cursorPage(page)
-  if (id === 'all') return pageOf(await callCached({ ac: 'detail', pg }, 120), pg)
+  if (id === 'all') return pageOf(await callCached({ ac: 'detail', pg }, 120, siteKey), pg)
   if (!/^\d+$/.test(id)) throw new RelayError('INVALID_ARGUMENT', '分类 ID 不合法', 400)
-  return pageOf(await callCached({ ac: 'detail', t: id, pg }, 120), pg)
+  return pageOf(await callCached({ ac: 'detail', t: id, pg }, 120, siteKey), pg)
 }
 
-export async function getSearch(query, page) {
+export async function getSearch(query, page, siteKey = DEFAULT_SITE) {
   const q = norm(query).trim()
   if (!q) return { items: [], next: null }
   const pg = cursorPage(page)
-  return pageOf(await callCached({ ac: 'list', wd: q, pg }, 120), pg)
+  return pageOf(await callCached({ ac: 'list', wd: q, pg }, 120, siteKey), pg)
 }
 
-export async function getDetail(id) {
+export async function getDetail(id, siteKey = DEFAULT_SITE) {
   const mediaId = String(id || '').trim()
   if (!/^\d+$/.test(mediaId)) throw new RelayError('INVALID_ARGUMENT', '作品 ID 不合法', 400)
 
-  const row = await detailRow(mediaId)
+  const row = await detailRow(mediaId, siteKey)
   const detail = toItem(row)
   const playlists = parsePlaylists(row)
   if (!playlists.length) throw new RelayError('CONTENT_LOCKED', '该作品暂无可用播放地址', 404)
@@ -303,12 +327,12 @@ export async function getDetail(id) {
   return detail
 }
 
-export async function getPlay(id, episodeId, playlistId) {
+export async function getPlay(id, episodeId, playlistId, siteKey = DEFAULT_SITE) {
   const mediaId = String(id || '').trim()
   if (!/^\d+$/.test(mediaId)) throw new RelayError('INVALID_ARGUMENT', '作品 ID 不合法', 400)
 
   // 播放地址会被站长整体替换，不吃缓存
-  const row = await detailRow(mediaId)
+  const row = await detailRow(mediaId, siteKey)
   const playlists = parsePlaylists(row)
   if (!playlists.length) throw new RelayError('CONTENT_LOCKED', '该作品暂无可用播放地址', 404)
 

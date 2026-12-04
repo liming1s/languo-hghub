@@ -23,6 +23,7 @@ import * as hgApi from './huangguo.mjs'
 import * as zy155Api from './zy155.mjs'
 import * as hg2Api from './hongguo.mjs'
 import * as hg2Hls from './hongguo-hls.mjs'
+import * as av591Api from './av591.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const publicDir = path.join(here, '..', 'public')
@@ -95,23 +96,29 @@ function parseCookies(req) {
 
 // 现场生成订阅：/pub/<key>.json 返回清单，/pub/<key>.js 返回内嵌该 key 的插件。
 // 前缀 hg- 表示黄果源、zy- 表示 155 资源站；没有前缀时按授权记录里的产品分类判断。
-const SUB_NAME = /^(hg-|zy-|hr-)?([A-Za-z0-9_-]{4,64})\.(json|js)$/
+const SUB_NAME = /^(hg-|zy-|hr-|iqy-|av-)?([A-Za-z0-9_-]{4,64})\.(json|js)$/
 
 const SOURCES = {
   languo: { prefix: '', template: 'languo.tpl.js', id: 'languo.source', name: '蓝果短剧', pluginName: '蓝果短剧' },
   huangguo: { prefix: 'hg-', template: 'huangguo.tpl.js', id: 'huangguo.relay.source', name: '黄果短剧', pluginName: '黄果短剧（中转）' },
   zy155: { prefix: 'zy-', template: 'zy155.tpl.js', id: 'zy155.relay.source', name: '155资源站', pluginName: '155资源站（中转）' },
   hongguo: { prefix: 'hr-', template: 'hongguo.tpl.js', id: 'hongguo.relay.source', name: '红果短剧', pluginName: '红果短剧（中转）' },
+  iqy: { prefix: 'iqy-', template: 'iqy.tpl.js', id: 'iqiyizy.relay.source', name: '爱奇艺资源站', pluginName: '爱奇艺资源站（中转）' },
+  av591: { prefix: 'av-', template: 'av591.tpl.js', id: 'av591.relay.source', name: '591AV', pluginName: '591AV（中转）' },
 }
 
 function pickSource(prefix, license) {
   if (prefix === 'hg-') return 'huangguo'
   if (prefix === 'zy-') return 'zy155'
   if (prefix === 'hr-') return 'hongguo'
+  if (prefix === 'iqy-') return 'iqy'
+  if (prefix === 'av-') return 'av591'
   const product = String(license.product || '')
   if (/黄果/.test(product)) return 'huangguo'
   if (/155/.test(product)) return 'zy155'
   if (/红果/.test(product)) return 'hongguo'
+  if (/爱奇艺/.test(product)) return 'iqy'
+  if (/591/.test(product)) return 'av591'
   return 'languo'
 }
 
@@ -327,7 +334,49 @@ const V1_ROUTES = {
     return zy155Api.getDetail(q.get('id'))
   },
   async '155/play'(q) {
-    return zy155Api.getPlay(q.get('id'), q.get('ep'), q.get('playlist'))
+    return zy155Api.getPlay(q.get('id'), q.get('ep'), q.get('playlist'), 'zy155')
+  },
+  // ---- 爱奇艺资源站（同为苹果CMS 采集接口，共用一套实现）----
+  async 'iqy/home'() {
+    return zy155Api.getHome('iqy')
+  },
+  async 'iqy/section'(q) {
+    return zy155Api.getSection(q.get('section'), q.get('page'), 'iqy')
+  },
+  async 'iqy/categories'() {
+    return zy155Api.getCategories('iqy')
+  },
+  async 'iqy/list'(q) {
+    return zy155Api.getList(q.get('category'), q.get('page'), 'iqy')
+  },
+  async 'iqy/search'(q) {
+    return zy155Api.getSearch(q.get('q'), q.get('page'), 'iqy')
+  },
+  async 'iqy/detail'(q) {
+    return zy155Api.getDetail(q.get('id'), 'iqy')
+  },
+  async 'iqy/play'(q) {
+    return zy155Api.getPlay(q.get('id'), q.get('ep'), q.get('playlist'), 'iqy')
+  },
+
+  // ---- 591AV 中转 ----
+  async 'av591/home'() {
+    return av591Api.getHome()
+  },
+  async 'av591/categories'() {
+    return av591Api.getCategories()
+  },
+  async 'av591/list'(q) {
+    return av591Api.getList(q.get('category'), q.get('page'))
+  },
+  async 'av591/search'(q) {
+    return av591Api.getSearch(q.get('q'), q.get('page'))
+  },
+  async 'av591/detail'(q) {
+    return av591Api.getDetail(q.get('id'))
+  },
+  async 'av591/play'(q) {
+    return av591Api.getPlay(q.get('id'))
   },
 
   // ---- 红果短剧中转 ----
