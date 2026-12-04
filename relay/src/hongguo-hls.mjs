@@ -223,12 +223,118 @@ export async function getSegment(sid, ep, name) {
   return null
 }
 
+// ---- 整集转成单个 MP4（H.264 + faststart），适合「宁可等一下，也要播得顺」----
+const mp4Jobs = new Map()
+
 export function prewarm(sid, ep) {
+  const n = Math.max(1, parseInt(ep, 10) || 1)
+  // 预热整集 MP4（播放最顺的那条），HLS 让播放时按需触发
   try {
-    startJob(sid, Math.max(1, parseInt(ep, 10) || 1))
+    const out = mp4Path(sid, n)
+    if (!fs.existsSync(out)) {
+      fs.mkdirSync(jobDir(sid, n), { recursive: true })
+      const key = 'mp4_' + jobKey(sid, n)
+      if (!mp4Jobs.has(key)) {
+        mp4Jobs.set(
+          key,
+          transcodeMp4(sid, n, out).finally(() => {
+            setTimeout(() => mp4Jobs.delete(key), 5000)
+          })
+        )
+        mp4Jobs.get(key).catch(() => {})
+      }
+    }
   } catch {
     /* 预热失败无所谓 */
   }
+}
+
+// ---- 整集转成单个 MP4（H.264 + faststart），适合「宁可等一下，也要播得顺」----
+function mp4Path(sid, ep) {
+  return path.join(jobDir(sid, ep), 'play.mp4')
+}
+
+async function transcodeMp4(sid, ep, out) {
+  return new Promise((resolve, reject) => {
+    const args = [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-headers', authHeader(),
+      '-i', backendUrl(sid, ep),
+      '-vf', 'scale=-2:' + TARGET_HEIGHT,
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', String(config.hg2HlsCrf || 31),
+      '-profile:v', 'main', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-b:a', '64k', '-ac', '2',
+      '-movflags', '+faststart',
+      out,
+    ]
+    const proc = spawn('nice', ['-n', '5', 'ffmpeg', ...args], { stdio: ['ignore', 'ignore', 'pipe'] })
+    let err = ''
+    proc.stderr.on('data', (d) => {
+      err += d.toString()
+      if (err.length > 2000) err = err.slice(-1000)
+    })
+    proc.on('error', reject)
+    proc.on('close', (code) => {
+      try {
+        if (code === 0 && fs.existsSync(out) && fs.statSync(out).size > 1024) resolve(out)
+        else reject(new Error('转码失败: ' + err.slice(-150)))
+      } catch (e) {
+        reject(e)
+      }
+    })
+  })
+}
+
+// 拿到可播放的整集 MP4 路径；没转好就等（最多 timeoutMs）
+export async function ensureMp4(sid, ep, timeoutMs = 150000) {
+  const n = Math.max(1, parseInt(ep, 10) || 1)
+  const key = 'mp4_' + jobKey(sid, n)
+  const out = mp4Path(sid, n)
+
+  try {
+    if (fs.existsSync(out) && fs.statSync(out).size > 1024) return out
+  } catch {
+    /* 忽略 */
+  }
+
+  fs.mkdirSync(jobDir(sid, n), { recursive: true })
+  if (!mp4Jobs.has(key)) {
+    mp4Jobs.set(
+      key,
+      transcodeMp4(sid, n, out).finally(() => {
+        setTimeout(() => mp4Jobs.delete(key), 5000)
+      })
+    )
+  }
+
+  const task = mp4Jobs.get(key).catch((e) => {
+    console.warn('[hg2-mp4] ' + key + ' 失败: ' + e.message)
+    return null
+  })
+  const hit = await Promise.race([task, new Promise((r) => setTimeout(() => r(null), timeoutMs))])
+  if (hit) return hit
+  if (fs.existsSync(out) && fs.statSync(out).size > 1024) return out
+  throw new RelayError('TRANSCODE_TIMEOUT', '转码还没完成，请稍后重试', 504)
+}
+
+export function mp4Ready(sid, ep) {
+  try {
+    const p = mp4Path(sid, ep)
+    return fs.existsSync(p) && fs.statSync(p).size > 1024
+  } catch {
+    return false
+  }
+}
+
+export function mp4File(sid, ep) {
+  try {
+    const p = mp4Path(sid, ep)
+    const st = fs.statSync(p)
+    if (st.size > 1024) return { path: p, size: st.size }
+  } catch {
+    /* 忽略 */
+  }
+  return null
 }
 
 // 点播放时同步等一下：拿到源时长、分片表写出来就返回，最多等 12 秒

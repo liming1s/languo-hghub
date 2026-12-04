@@ -457,6 +457,58 @@ async function handleHongguoHls(req, res, url) {
   }
 }
 
+// 红果整集 MP4：转好就直出（支持 Range），没好就等它转完
+async function serveHongguoMp4(req, res, url) {
+  const m = url.pathname.match(/^\/v1\/hg2\/mp4\/(\d+)\/(\d+)\/play\.mp4$/)
+  if (!m) return json(res, 404, { ok: false, code: 'NO_ROUTE', message: '没有这个文件' })
+  const sid = m[1]
+  const ep = m[2]
+
+  const rawKey = url.searchParams.get('k') || req.headers['x-license-key'] || ''
+  const verdict = store.verifyKey(rawKey, { ip: clientIp(req) })
+  if (!verdict.ok) {
+    return json(res, verdict.status || 403, { ok: false, code: verdict.code, message: verdict.message })
+  }
+
+  try {
+    const file = await hg2Hls.ensureMp4(sid, ep)
+    const stat = fs.statSync(file)
+    const range = req.headers.range
+
+    if (range) {
+      const parts = String(range).replace(/bytes=/, '').split('-')
+      const start = parseInt(parts[0], 10) || 0
+      const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1
+      const safeEnd = Math.min(end, stat.size - 1)
+      if (start >= stat.size || safeEnd < start) {
+        res.writeHead(416, { 'Content-Range': 'bytes */' + stat.size })
+        return res.end()
+      }
+      res.writeHead(206, {
+        'Content-Type': 'video/mp4',
+        'Content-Range': 'bytes ' + start + '-' + safeEnd + '/' + stat.size,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': safeEnd - start + 1,
+        'Cache-Control': 'no-store',
+      })
+      return fs.createReadStream(file, { start, end: safeEnd }).pipe(res)
+    }
+
+    res.writeHead(200, {
+      'Content-Type': 'video/mp4',
+      'Content-Length': stat.size,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-store',
+    })
+    store.recordRequest(verdict.license, { path: 'hg2/mp4', status: 200, ms: 0, ip: clientIp(req) })
+    return fs.createReadStream(file).pipe(res)
+  } catch (err) {
+    if (err instanceof RelayError) return json(res, err.status, { ok: false, code: err.code, message: err.message })
+    console.error('[hg2/mp4]', err)
+    return json(res, 500, { ok: false, code: 'INTERNAL', message: '转码服务异常' })
+  }
+}
+
 async function handleV1(req, res, url) {
   const name = url.pathname.replace(/^\/v1\//, '')
   const route = V1_ROUTES[name]
@@ -736,6 +788,7 @@ const server = http.createServer(async (req, res) => {
       })
     }
     if (pathname.startsWith('/v1/hg2/hls/')) return await handleHongguoHls(req, res, url)
+    if (pathname.startsWith('/v1/hg2/mp4/')) return await serveHongguoMp4(req, res, url)
     if (pathname === '/v1/hg2/stream') return await proxyHongguoStream(req, res, url)
     if (pathname.startsWith('/v1/')) return await handleV1(req, res, url)
     // 对外发布的远端签名授权文件：把 xxx.json 放进 data/licenses-published/ 即可公网访问

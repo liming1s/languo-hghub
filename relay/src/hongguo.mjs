@@ -230,31 +230,43 @@ export async function getDetail(id) {
     const desc = String(meta.abstract || meta.abstract_text || '').trim()
     if (desc) detail.description = desc.slice(0, 600)
     if (meta.copyright) detail.tags = [String(meta.copyright)]
-    // 详情页就先把第一集转起来，用户点播放时多半已经就绪
+    // 详情页就把第一集整集转起来，等用户点播放多半已经好了
     if (episodes.length) prewarm(sid, 1)
     return detail
   })
 }
 
-// 播放：源是 HEVC，宿主解不了，所以给 HLS（服务器边转边播），客户端不需要任何 header
+// 播放：给两条线路
+//  1) 原画质：红果原始 HEVC（零转码，秒开，但需要播放器支持 HEVC）
+//  2) 兼容：服务器实时转的 H.264 HLS（480p，任何播放器都能放，代价是有转码延迟）
 export async function getPlay(id, episodeId, publicBase, licenseKey) {
   const sid = String(id || '').trim()
   if (!/^\d+$/.test(sid)) throw new RelayError('INVALID_ARGUMENT', '作品 ID 不合法', 400)
   const ep = Math.max(1, parseInt(episodeId, 10) || 1)
 
-  // 先把转码拉起来并等分片表写出来（最多 12 秒），避免客户端拿到空列表显示 00:00
-  await ensureStarted(sid, ep)
-
+  // 客户端直接连不了红果，两条都由 relay 出：
+  //  1) 整集 MP4（转好再给，播放最顺，可拖进度）
+  //  2) 分片 HLS（边转边播，首屏快但可能顿）
   const base = String(publicBase || '').replace(/\/+$/, '')
-  const m3u8 = base + '/v1/hg2/hls/' + sid + '/' + ep + '/index.m3u8?k=' + encodeURIComponent(licenseKey)
+  const k = encodeURIComponent(licenseKey)
+
+  const mp4 = base + '/v1/hg2/mp4/' + sid + '/' + ep + '/play.mp4?k=' + k
+  const hls = base + '/v1/hg2/hls/' + sid + '/' + ep + '/index.m3u8?k=' + k
 
   return {
     streams: [
       {
-        url: m3u8,
+        url: mp4,
+        kind: 'media',
+        format: 'progressive',
+        label: '整集 480P',
+        mimeType: 'video/mp4',
+      },
+      {
+        url: hls,
         kind: 'media',
         format: 'hls',
-        label: '高清',
+        label: '边转边播',
         mimeType: 'application/vnd.apple.mpegurl',
       },
     ],
