@@ -138,6 +138,49 @@ function ipAllowed(req) {
   return list.indexOf(ip) >= 0
 }
 
+// 登录成功后把当前 IP 记进白名单，并写回 .env（下次重启仍生效）
+function allowIpIfNeeded(ip) {
+  const list = config.adminAllowIps
+  if (!list.length) return null
+  if (!ip || ip === '127.0.0.1' || list.indexOf(ip) >= 0) return null
+  if (list.length >= 20) list.shift()
+  list.push(ip)
+  try {
+    const envPath = path.join(process.cwd(), '.env')
+    const text = fs.readFileSync(envPath, 'utf8')
+    const next = text.replace(/^ADMIN_ALLOW_IPS=.*$/m, 'ADMIN_ALLOW_IPS=' + list.join(','))
+    fs.writeFileSync(envPath, next, 'utf8')
+    console.log('[admin] 已自动放行新 IP: ' + ip)
+  } catch (err) {
+    console.warn('[admin] 写入 .env 失败（内存已放行）: ' + err.message)
+  }
+  return ip
+}
+
+// 登录限流：同 IP 15 分钟内错 10 次就挡 15 分钟
+const loginFails = new Map()
+
+function loginGuard(ip) {
+  const now = Date.now()
+  const rec = loginFails.get(ip)
+  if (rec && now < rec.until && rec.count >= 10) {
+    const mins = Math.ceil((rec.until - now) / 60000)
+    return { ok: false, message: '密码错误次数过多，请 ' + mins + ' 分钟后再试' }
+  }
+  return {
+    ok: true,
+    fail() {
+      const cur = loginFails.get(ip) || { count: 0, until: now + 15 * 60000 }
+      cur.count++
+      cur.until = now + 15 * 60000
+      loginFails.set(ip, cur)
+    },
+    pass() {
+      loginFails.delete(ip)
+    },
+  }
+}
+
 function requireAdmin(req, res) {
   const token = parseCookies(req).lg_admin
   if (!store.checkSession(token)) {
@@ -279,6 +322,14 @@ async function handleAdminApi(req, res, url) {
   const method = req.method || 'GET'
 
   if (route === 'login' && method === 'POST') {
+    const ip = clientIp(req)
+
+    // 同一个 IP 连续试错就锁一会儿，避免密码被慢慢磨
+    const gate = loginGuard(ip)
+    if (!gate.ok) {
+      return json(res, 429, { ok: false, code: 'TOO_MANY_ATTEMPTS', message: gate.message })
+    }
+
     const body = await readJson(req)
     const password = String(body.password || '')
     if (!config.adminPassword) {
@@ -288,11 +339,17 @@ async function handleAdminApi(req, res, url) {
     const b = Buffer.from(config.adminPassword)
     const same = a.length === b.length && crypto.timingSafeEqual(a, b)
     if (!same) {
+      gate.fail()
       await new Promise((r) => setTimeout(r, 400))
       return json(res, 401, { ok: false, code: 'BAD_PASSWORD', message: '密码不对' })
     }
+    gate.pass()
+
+    // 密码对了就认这台机器：换宽带 IP 之后不用再找运维改白名单
+    const autoAdded = allowIpIfNeeded(ip)
+
     const session = store.makeSession()
-    return json(res, 200, { ok: true, exp: session.exp }, {
+    return json(res, 200, { ok: true, exp: session.exp, autoAllowedIp: autoAdded || undefined }, {
       'Set-Cookie': `lg_admin=${encodeURIComponent(session.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${config.sessionHours * 3600}`,
     })
   }
@@ -477,9 +534,13 @@ const server = http.createServer(async (req, res) => {
       const types = { '.json': 'application/json; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.txt': 'text/plain; charset=utf-8' }
       const ext = path.extname(name).toLowerCase()
       try {
-        const body = fs.readFileSync(file)
-        res.writeHead(200, { 'Content-Type': types[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' })
-        return res.end(body)
+        const stat = fs.statSync(file)
+        res.writeHead(200, {
+          'Content-Type': types[ext] || 'application/octet-stream',
+          'Content-Length': stat.size,
+          'Cache-Control': 'no-store',
+        })
+        return fs.createReadStream(file).pipe(res)
       } catch {
         // 静态文件不存在时，按 key 现场生成（后台手动新建的授权不必再跑脚本）
         const generated = generateSubscription(name)
@@ -515,14 +576,17 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if (pathname === '/admin' || pathname === '/admin/') {
-      if (!ipAllowed(req)) {
-        return text(res, 403, '403 forbidden: this IP is not in ADMIN_ALLOW_IPS\n\n查看你的 IP：/whoami')
-      }
+      // 页面本身没有数据，IP 不符也给登录页；输对密码后会自动把 IP 加进白名单
       return serveAdmin(res, 'admin.html')
     }
     if (pathname.startsWith('/admin/api/')) {
-      if (!ipAllowed(req)) {
-        return json(res, 403, { ok: false, code: 'IP_NOT_ALLOWED', message: '这个 IP 不在后台白名单里' })
+      const isLogin = pathname === '/admin/api/login'
+      if (!isLogin && !ipAllowed(req)) {
+        return json(res, 403, {
+          ok: false,
+          code: 'IP_NOT_ALLOWED',
+          message: '这个 IP 不在后台白名单里。如果密码没变，重新登录一次即可自动放行；也可以访问 /whoami 查看当前 IP',
+        })
       }
       return await handleAdminApi(req, res, url)
     }
