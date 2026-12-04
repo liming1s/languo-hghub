@@ -34,6 +34,10 @@ export const config = {
   hg2HlsDir: env('HG2_HLS_DIR', '/opt/hg2-hls'),
   hg2HlsConcurrency: Number(env('HG2_HLS_CONCURRENCY', 2)),
   hg2HlsKeepDays: Number(env('HG2_HLS_KEEP_DAYS', 3)),
+  hg2HlsHeight: Number(env('HG2_HLS_HEIGHT', 854)),
+  hg2HlsCrf: Number(env('HG2_HLS_CRF', 31)),
+  hg2HlsThreads: Number(env('HG2_HLS_THREADS', 2)),
+  hg2HlsCacheMb: Number(env('HG2_HLS_CACHE_MB', 1200)),
   timeoutMs: Number(env('UPSTREAM_TIMEOUT_MS', 15000)),
 
   // 缓存（秒）

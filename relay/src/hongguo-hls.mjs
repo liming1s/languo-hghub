@@ -10,8 +10,9 @@ import { RelayError } from './upstream.mjs'
 const CACHE_ROOT = config.hg2HlsDir || '/opt/hg2-hls'
 const MAX_CONCURRENT = Number(config.hg2HlsConcurrency || 2)
 const KEEP_DAYS = Number(config.hg2HlsKeepDays || 3)
-const SEG_SECONDS = 4
+const SEG_SECONDS = 2
 const TARGET_HEIGHT = Number(config.hg2HlsHeight || 854)
+const FFMPEG_THREADS = Number(config.hg2HlsThreads || 2)
 
 fs.mkdirSync(CACHE_ROOT, { recursive: true })
 
@@ -124,10 +125,12 @@ async function run({ key, sid, ep, job }) {
 
   const args = [
     '-hide_banner', '-loglevel', 'error', '-y',
+    '-threads', String(FFMPEG_THREADS),
     '-headers', authHeader(),
     '-i', backendUrl(sid, ep),
     '-vf', 'scale=-2:' + TARGET_HEIGHT,
     '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency',
+    '-threads', String(FFMPEG_THREADS), '-x264-params', 'slices=' + FFMPEG_THREADS,
     '-crf', String(config.hg2HlsCrf || 31), '-profile:v', 'main', '-pix_fmt', 'yuv420p',
     '-force_key_frames', 'expr:gte(t,n_forced*' + SEG_SECONDS + ')',
     '-sc_threshold', '0',
@@ -140,7 +143,8 @@ async function run({ key, sid, ep, job }) {
   ]
 
   let stderr = ''
-  const proc = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] })
+  // 降低优先级：转码再忙也别把 relay 的响应饿死
+  const proc = spawn('nice', ['-n', '10', 'ffmpeg', ...args], { stdio: ['ignore', 'ignore', 'pipe'] })
   job.proc = proc
   proc.stderr.on('data', (d) => {
     stderr += d.toString()
