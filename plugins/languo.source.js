@@ -1,7 +1,7 @@
 export const meta = {
   id: 'languo.source',
   name: '蓝果短剧',
-  version: '1.0.3',
+  version: '1.0.6',
   protocol: 1,
   kind: 'source',
   description: '蓝果短剧（languo.ai → languodrama.com）中转版：所有数据由自建中转 API 取回，插件只带授权 key 向服务器请求，服务器校验到期/停用后再回数据；改插件拿不到内容，必须过服务器。',

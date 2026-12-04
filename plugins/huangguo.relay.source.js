@@ -4,7 +4,7 @@
 export const meta = {
   id: 'huangguo.relay.source',
   name: '黄果短剧（中转）',
-  version: '1.0.0',
+  version: '1.0.6',
   protocol: 1,
   kind: 'source',
   description: '黄果短剧中转版：首页分区、分类与榜单、搜索、详情、HLS 播放与图文；数据全部经自建中转，到期或停用立刻失效。',
