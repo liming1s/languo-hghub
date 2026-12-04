@@ -10,8 +10,8 @@ import { RelayError } from './upstream.mjs'
 const CACHE_ROOT = config.hg2HlsDir || '/opt/hg2-hls'
 const MAX_CONCURRENT = Number(config.hg2HlsConcurrency || 2)
 const KEEP_DAYS = Number(config.hg2HlsKeepDays || 3)
-const SEG_SECONDS = 6
-const TARGET_HEIGHT = Number(config.hg2HlsHeight || 1280)
+const SEG_SECONDS = 4
+const TARGET_HEIGHT = Number(config.hg2HlsHeight || 854)
 
 fs.mkdirSync(CACHE_ROOT, { recursive: true })
 
@@ -127,10 +127,11 @@ async function run({ key, sid, ep, job }) {
     '-headers', authHeader(),
     '-i', backendUrl(sid, ep),
     '-vf', 'scale=-2:' + TARGET_HEIGHT,
-    '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28', '-profile:v', 'main', '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency',
+    '-crf', String(config.hg2HlsCrf || 31), '-profile:v', 'main', '-pix_fmt', 'yuv420p',
     '-force_key_frames', 'expr:gte(t,n_forced*' + SEG_SECONDS + ')',
     '-sc_threshold', '0',
-    '-c:a', 'aac', '-b:a', '96k', '-ac', '2',
+    '-c:a', 'aac', '-b:a', '64k', '-ac', '2',
     '-f', 'segment',
     '-segment_time', String(SEG_SECONDS),
     '-segment_format', 'mpegts',
@@ -156,6 +157,12 @@ async function run({ key, sid, ep, job }) {
     if (job.state !== 'failed') {
       job.state = code === 0 ? 'done' : 'failed'
       if (code !== 0) job.error = 'ffmpeg 退出码 ' + code + '：' + stderr.slice(-200)
+    }
+    // 每转完一集顺手检查一下总量
+    try {
+      trimCache()
+    } catch {
+      /* 忽略 */
     }
     pump()
   })
@@ -309,4 +316,57 @@ export function diskUsage() {
   }
   walk(CACHE_ROOT)
   return { files, mb: Math.round(bytes / 1024 / 1024) }
+}
+
+// 缓存总量超限就按最久未访问的顺序删，避免把磁盘塞满
+export function trimCache(maxMb = Number(config.hg2HlsCacheMb || 1200)) {
+  const limit = maxMb * 1024 * 1024
+  let entries = []
+  try {
+    for (const sid of fs.readdirSync(CACHE_ROOT)) {
+      const sidDir = path.join(CACHE_ROOT, sid)
+      let st
+      try {
+        st = fs.statSync(sidDir)
+      } catch {
+        continue
+      }
+      if (!st.isDirectory()) continue
+      for (const ep of fs.readdirSync(sidDir)) {
+        const dir = path.join(sidDir, ep)
+        let size = 0
+        let mtime = 0
+        try {
+          for (const f of fs.readdirSync(dir)) {
+            const s = fs.statSync(path.join(dir, f))
+            size += s.size
+            if (s.mtimeMs > mtime) mtime = s.mtimeMs
+          }
+        } catch {
+          continue
+        }
+        entries.push({ dir, size, mtime })
+      }
+    }
+  } catch {
+    return 0
+  }
+
+  let total = entries.reduce((a, b) => a + b.size, 0)
+  if (total <= limit) return 0
+
+  entries.sort((a, b) => a.mtime - b.mtime)
+  let removed = 0
+  for (const e of entries) {
+    if (total <= limit) break
+    try {
+      fs.rmSync(e.dir, { recursive: true, force: true })
+      total -= e.size
+      removed++
+    } catch {
+      /* 忽略 */
+    }
+  }
+  if (removed) console.log('[hg2-hls] 缓存超限，清理了 ' + removed + ' 集')
+  return removed
 }
