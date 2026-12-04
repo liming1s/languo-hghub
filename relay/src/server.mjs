@@ -21,6 +21,7 @@ import {
 } from './upstream.mjs'
 import * as hgApi from './huangguo.mjs'
 import * as zy155Api from './zy155.mjs'
+import * as hg2Api from './hongguo.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const publicDir = path.join(here, '..', 'public')
@@ -93,20 +94,23 @@ function parseCookies(req) {
 
 // 现场生成订阅：/pub/<key>.json 返回清单，/pub/<key>.js 返回内嵌该 key 的插件。
 // 前缀 hg- 表示黄果源、zy- 表示 155 资源站；没有前缀时按授权记录里的产品分类判断。
-const SUB_NAME = /^(hg-|zy-)?([A-Za-z0-9_-]{4,64})\.(json|js)$/
+const SUB_NAME = /^(hg-|zy-|hr-)?([A-Za-z0-9_-]{4,64})\.(json|js)$/
 
 const SOURCES = {
   languo: { prefix: '', template: 'languo.tpl.js', id: 'languo.source', name: '蓝果短剧', pluginName: '蓝果短剧' },
   huangguo: { prefix: 'hg-', template: 'huangguo.tpl.js', id: 'huangguo.relay.source', name: '黄果短剧', pluginName: '黄果短剧（中转）' },
   zy155: { prefix: 'zy-', template: 'zy155.tpl.js', id: 'zy155.relay.source', name: '155资源站', pluginName: '155资源站（中转）' },
+  hongguo: { prefix: 'hr-', template: 'hongguo.tpl.js', id: 'hongguo.relay.source', name: '红果短剧', pluginName: '红果短剧（中转）' },
 }
 
 function pickSource(prefix, license) {
   if (prefix === 'hg-') return 'huangguo'
   if (prefix === 'zy-') return 'zy155'
+  if (prefix === 'hr-') return 'hongguo'
   const product = String(license.product || '')
   if (/黄果/.test(product)) return 'huangguo'
   if (/155/.test(product)) return 'zy155'
+  if (/红果/.test(product)) return 'hongguo'
   return 'languo'
 }
 
@@ -324,6 +328,85 @@ const V1_ROUTES = {
   async '155/play'(q) {
     return zy155Api.getPlay(q.get('id'), q.get('ep'), q.get('playlist'))
   },
+
+  // ---- 红果短剧中转 ----
+  async 'hg2/home'() {
+    return hg2Api.getHome()
+  },
+  async 'hg2/section'(q) {
+    return hg2Api.getSection(q.get('section'), q.get('page'))
+  },
+  async 'hg2/categories'() {
+    return hg2Api.getCategories()
+  },
+  async 'hg2/list'(q) {
+    return hg2Api.getList(q.get('category'), q.get('page'))
+  },
+  async 'hg2/search'(q) {
+    return hg2Api.getSearch(q.get('q'), q.get('page'))
+  },
+  async 'hg2/detail'(q) {
+    return hg2Api.getDetail(q.get('id'))
+  },
+  async 'hg2/play'(q, license) {
+    return hg2Api.getPlay(q.get('id'), q.get('ep'), config.publicBase, license.key)
+  },
+}
+
+// 红果播放流代理：客户端带 ?k=<key> 取解密后的 MP4，relay 校验授权后透传（支持 Range）
+async function proxyHongguoStream(req, res, url) {
+  const rawKey = url.searchParams.get('k') || req.headers['x-license-key'] || ''
+  const sid = url.searchParams.get('series_id') || ''
+  const ep = url.searchParams.get('ep') || '1'
+
+  if (!/^\d+$/.test(sid)) {
+    return json(res, 400, { ok: false, code: 'BAD_REQUEST', message: '缺少 series_id' })
+  }
+
+  const verdict = store.verifyKey(rawKey, { ip: clientIp(req) })
+  if (!verdict.ok) {
+    return json(res, verdict.status || 403, {
+      ok: false,
+      code: verdict.code,
+      message: verdict.message,
+    })
+  }
+
+  const target = new URL(hg2Api.streamUrl(sid, ep))
+  const headers = { ...hg2Api.backendHeaders() }
+  if (req.headers.range) headers.range = String(req.headers.range)
+
+  const upstream = http.request(
+    {
+      host: target.hostname,
+      port: target.port || 80,
+      path: target.pathname + target.search,
+      method: 'GET',
+      headers,
+    },
+    (up) => {
+      const out = {
+        'Content-Type': up.headers['content-type'] || 'video/mp4',
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'no-store',
+      }
+      if (up.headers['content-length']) out['Content-Length'] = up.headers['content-length']
+      if (up.headers['content-range']) out['Content-Range'] = up.headers['content-range']
+      res.writeHead(up.statusCode || 200, out)
+      up.pipe(res)
+      store.recordRequest(verdict.license, { path: 'hg2/stream', status: up.statusCode || 200, ms: 0, ip: clientIp(req) })
+    }
+  )
+  upstream.on('error', () => {
+    try {
+      res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, code: 'UPSTREAM_ERROR', message: '红果后端取流失败' }))
+    } catch {
+      /* 已经发过头了 */
+    }
+  })
+  res.on('close', () => upstream.destroy())
+  upstream.end()
 }
 
 async function handleV1(req, res, url) {
@@ -604,6 +687,7 @@ const server = http.createServer(async (req, res) => {
         allowed: ipAllowed(req),
       })
     }
+    if (pathname === '/v1/hg2/stream') return await proxyHongguoStream(req, res, url)
     if (pathname.startsWith('/v1/')) return await handleV1(req, res, url)
     // 对外发布的远端签名授权文件：把 xxx.json 放进 data/licenses-published/ 即可公网访问
     if (pathname.startsWith('/license/')) {

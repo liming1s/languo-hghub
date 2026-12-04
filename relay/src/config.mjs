@@ -26,6 +26,10 @@ export const config = {
   huangguoIps: env('HUANGGUO_IPS', '99.84.41.9,99.84.41.69,99.84.41.44,99.84.41.30'),
   // 插件里要写死的中转地址（客户端从这里取数据），换域名只改这一处
   publicBase: env('PUBLIC_BASE', 'http://103.236.97.121:23920'),
+  // 红果：本地 hongguo-web 后端（纯 JS 签名 + CENC 解密）
+  hongguoBackend: env('HONGGUO_BACKEND', 'http://127.0.0.1:8000'),
+  hongguoApiKey: env('HONGGUO_API_KEY', ''),
+  hongguoProduct: env('HONGGUO_PRODUCT', '红果短剧'),
   timeoutMs: Number(env('UPSTREAM_TIMEOUT_MS', 15000)),
 
   // 缓存（秒）
