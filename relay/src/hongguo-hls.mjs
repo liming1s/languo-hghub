@@ -19,7 +19,19 @@ const jobs = new Map()
 let running = 0
 const queue = []
 
+// 详情接口本来就带每集时长，先存下来，播放时就不必再 ffprobe 一遍（那是最大的等待来源）
+const durationCache = new Map()
+
 const jobKey = (sid, ep) => String(sid) + '_' + String(ep)
+
+export function setDuration(sid, ep, seconds) {
+  const n = Number(seconds)
+  if (Number.isFinite(n) && n > 0) durationCache.set(jobKey(sid, ep), n)
+}
+
+function knownDuration(sid, ep) {
+  return durationCache.get(jobKey(sid, ep)) || 0
+}
 const jobDir = (sid, ep) => path.join(CACHE_ROOT, String(sid), String(ep))
 
 function backendUrl(sid, ep) {
@@ -90,7 +102,12 @@ async function run({ key, sid, ep, job }) {
   running++
   job.state = 'probing'
 
-  const duration = await probeDuration(sid, ep)
+  // 优先用详情里已知的时长，拿不到才去 ffprobe
+  let duration = knownDuration(sid, ep)
+  if (!duration) {
+    job.state = 'probing'
+    duration = await probeDuration(sid, ep)
+  }
   job.duration = duration
 
   if (!duration) {
@@ -201,6 +218,24 @@ export function prewarm(sid, ep) {
   } catch {
     /* 预热失败无所谓 */
   }
+}
+
+// 点播放时同步等一下：拿到源时长、分片表写出来就返回，最多等 12 秒
+export async function ensureStarted(sid, ep, timeoutMs = 12000) {
+  const n = Math.max(1, parseInt(ep, 10) || 1)
+  const key = jobKey(sid, n)
+  let job = jobs.get(key)
+  if (job && job.state === 'done') return true
+  if (!job || job.state === 'failed') job = startJob(sid, n)
+
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (fs.existsSync(path.join(jobDir(sid, n), 'index.m3u8'))) return true
+    const cur = jobs.get(key)
+    if (cur && cur.state === 'failed') return false
+    await new Promise((r) => setTimeout(r, 150))
+  }
+  return false
 }
 
 export function status() {

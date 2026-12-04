@@ -2,7 +2,7 @@
 // relay 只负责调用它、整形数据、并把播放流代理给客户端。
 import { config } from './config.mjs'
 import { RelayError } from './upstream.mjs'
-import { prewarm } from './hongguo-hls.mjs'
+import { prewarm, setDuration, ensureStarted } from './hongguo-hls.mjs'
 
 const BASE = String(config.hongguoBackend || 'http://127.0.0.1:8000').replace(/\/+$/, '')
 const API_KEY = String(config.hongguoApiKey || '')
@@ -208,7 +208,11 @@ export async function getDetail(id) {
         const ep = { id: String(n), index: n, episodeNumber: n, label: '第' + n + '集' }
         if (e.title) ep.title = String(e.title)
         const dur = Number(e.duration)
-        if (Number.isFinite(dur) && dur > 0) ep.durationSec = dur
+        if (Number.isFinite(dur) && dur > 0) {
+          ep.durationSec = dur
+          // 记下每集时长，播放时生成分片表就不用再探测了
+          setDuration(sid, n, dur)
+        }
         return ep
       })
       .filter(Boolean)
@@ -237,6 +241,9 @@ export async function getPlay(id, episodeId, publicBase, licenseKey) {
   const sid = String(id || '').trim()
   if (!/^\d+$/.test(sid)) throw new RelayError('INVALID_ARGUMENT', '作品 ID 不合法', 400)
   const ep = Math.max(1, parseInt(episodeId, 10) || 1)
+
+  // 先把转码拉起来并等分片表写出来（最多 12 秒），避免客户端拿到空列表显示 00:00
+  await ensureStarted(sid, ep)
 
   const base = String(publicBase || '').replace(/\/+$/, '')
   const m3u8 = base + '/v1/hg2/hls/' + sid + '/' + ep + '/index.m3u8?k=' + encodeURIComponent(licenseKey)
