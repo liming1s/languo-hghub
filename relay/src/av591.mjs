@@ -339,8 +339,24 @@ export async function getPlay(id, publicBase, licenseKey) {
   const vid = trim(id)
   if (!/^[a-z0-9]+$/i.test(vid)) throw new RelayError('INVALID_ARGUMENT', '影片 ID 不合法', 400)
 
-  // 先探一次，确认能取到地址（拿不到就直接报错，别让客户端黑屏等）
-  const info = await resolveStream(vid)
+  // 先探一次，确认能取到地址；站点偶发抖动时自动再试一次
+  let info = null
+  let lastErr = null
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      info = await resolveStream(vid)
+      break
+    } catch (err) {
+      lastErr = err
+      if (err instanceof RelayError && (err.code === 'NOT_FOUND' || err.code === 'INVALID_ARGUMENT')) throw err
+      await new Promise((r) => setTimeout(r, 700))
+    }
+  }
+  if (!info) {
+    throw lastErr instanceof RelayError
+      ? lastErr
+      : new RelayError('UPSTREAM_ERROR', '站点暂时不可用，请稍后重试', 502)
+  }
 
   const base = String(publicBase || '').replace(/\/+$/, '')
   const url = base + '/v1/av591/stream/' + vid + '?k=' + encodeURIComponent(licenseKey)
