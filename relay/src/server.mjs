@@ -20,6 +20,7 @@ import {
   cacheStats,
 } from './upstream.mjs'
 import * as hgApi from './huangguo.mjs'
+import * as zy155Api from './zy155.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const publicDir = path.join(here, '..', 'public')
@@ -91,19 +92,35 @@ function parseCookies(req) {
 }
 
 // 现场生成订阅：/pub/<key>.json 返回清单，/pub/<key>.js 返回内嵌该 key 的插件。
-// hg- 前缀表示黄果源；没有前缀时按授权记录里的产品分类判断。
-const SUB_NAME = /^(hg-)?([A-Za-z0-9_-]{4,64})\.(json|js)$/
+// 前缀 hg- 表示黄果源、zy- 表示 155 资源站；没有前缀时按授权记录里的产品分类判断。
+const SUB_NAME = /^(hg-|zy-)?([A-Za-z0-9_-]{4,64})\.(json|js)$/
+
+const SOURCES = {
+  languo: { prefix: '', template: 'languo.tpl.js', id: 'languo.source', name: '蓝果短剧', pluginName: '蓝果短剧' },
+  huangguo: { prefix: 'hg-', template: 'huangguo.tpl.js', id: 'huangguo.relay.source', name: '黄果短剧', pluginName: '黄果短剧（中转）' },
+  zy155: { prefix: 'zy-', template: 'zy155.tpl.js', id: 'zy155.relay.source', name: '155资源站', pluginName: '155资源站（中转）' },
+}
+
+function pickSource(prefix, license) {
+  if (prefix === 'hg-') return 'huangguo'
+  if (prefix === 'zy-') return 'zy155'
+  const product = String(license.product || '')
+  if (/黄果/.test(product)) return 'huangguo'
+  if (/155/.test(product)) return 'zy155'
+  return 'languo'
+}
 
 function generateSubscription(name) {
   const m = SUB_NAME.exec(name)
   if (!m) return null
-  const wantsHg = m[1] === 'hg-'
+  const prefix = m[1] || ''
   const key = m[2]
   const license = store.getLicense(key)
   if (!license) return null
 
-  const isHg = wantsHg || /黄果/.test(license.product || '')
-  const tplPath = path.join(config.dataDir, 'templates', isHg ? 'huangguo.tpl.js' : 'languo.tpl.js')
+  const srcKey = pickSource(prefix, license)
+  const src = SOURCES[srcKey]
+  const tplPath = path.join(config.dataDir, 'templates', src.template)
   let tpl
   try {
     tpl = fs.readFileSync(tplPath, 'utf8')
@@ -122,14 +139,14 @@ function generateSubscription(name) {
 
   const versionMatch = /version:\s*'([^']+)'/.exec(tpl)
   const manifest = {
-    name: (isHg ? '黄果短剧' : '蓝果短剧') + '（' + (license.plan || '授权') + '）',
-    description: 'HGhub 订阅列表：' + (isHg ? '黄果短剧' : '蓝果短剧') + '，数据经自建中转',
+    name: src.name + '（' + (license.plan || '授权') + '）',
+    description: 'HGhub 订阅列表：' + src.name + '，数据经自建中转',
     plugins: [{
-      id: isHg ? 'huangguo.relay.source' : 'languo.source',
-      name: isHg ? '黄果短剧（中转）' : '蓝果短剧',
+      id: src.id,
+      name: src.pluginName,
       version: versionMatch ? versionMatch[1] : '1.0.0',
       description: '数据全部经自建中转，到期/停用立刻失效',
-      url: (wantsHg ? 'hg-' : '') + key + '.js',
+      url: (prefix || src.prefix) + key + '.js',
     }],
   }
   return { type: 'application/json; charset=utf-8', body: JSON.stringify(manifest, null, 2) }
@@ -283,6 +300,29 @@ const V1_ROUTES = {
   },
   async 'hg/article'(q) {
     return hgApi.getArticle(q.get('id'))
+  },
+
+  // ---- 155资源站中转 ----
+  async '155/home'() {
+    return zy155Api.getHome()
+  },
+  async '155/section'(q) {
+    return zy155Api.getSection(q.get('section'), q.get('page'))
+  },
+  async '155/categories'() {
+    return zy155Api.getCategories()
+  },
+  async '155/list'(q) {
+    return zy155Api.getList(q.get('category'), q.get('page'))
+  },
+  async '155/search'(q) {
+    return zy155Api.getSearch(q.get('q'), q.get('page'))
+  },
+  async '155/detail'(q) {
+    return zy155Api.getDetail(q.get('id'))
+  },
+  async '155/play'(q) {
+    return zy155Api.getPlay(q.get('id'), q.get('ep'), q.get('playlist'))
   },
 }
 
