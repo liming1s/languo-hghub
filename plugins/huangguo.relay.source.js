@@ -24,7 +24,27 @@ const RELAY = 'http://103.236.97.121:23920/v1';
 const LICENSE_KEY = 'LG-D6GT-JNT6';
 const SUPPORT = '客服微信 FPv0521';
 
-const NO_LICENSE_HINT = '，请联系 ' + SUPPORT;
+const NO_LICENSE_HINT = '，请联系 ' + SUPPORT
+
+// 中转侧可能返回的授权类错误码（新旧名都认，别让宿主只显示"插件出错"）
+const AUTH_ERROR_CODES = [
+  'LICENSE_EXPIRED', 'LICENSE_DISABLED', 'LICENSE_INVALID', 'LICENSE_DEVICE_LIMIT', 'LICENSE_RATE_LIMITED',
+  'EXPIRED', 'DISABLED', 'INVALID_KEY', 'DEVICE_LIMIT', 'RATE_LIMITED', 'KEY_NOT_FOUND',
+]
+
+const AUTH_ERROR_LABELS = {
+  EXPIRED: '授权已到期',
+  LICENSE_EXPIRED: '授权已到期',
+  DISABLED: '授权已被停用',
+  LICENSE_DISABLED: '授权已被停用',
+  INVALID_KEY: '授权无效',
+  LICENSE_INVALID: '授权无效',
+  KEY_NOT_FOUND: '授权不存在',
+  DEVICE_LIMIT: '设备数已超限',
+  LICENSE_DEVICE_LIMIT: '设备数已超限',
+  RATE_LIMITED: '请求太频繁',
+  LICENSE_RATE_LIMITED: '请求太频繁',
+};
 
 function qs(params) {
   const parts = [];
@@ -65,8 +85,9 @@ export default function (hg) {
     if (body.ok === false) {
       const code = String(body.code || 'RELAY_ERROR');
       const message = String(body.message || '中转服务返回失败');
-      if (code === 'LICENSE_EXPIRED' || code === 'LICENSE_DISABLED' || code === 'LICENSE_INVALID' || code === 'LICENSE_DEVICE_LIMIT' || code === 'LICENSE_RATE_LIMITED') {
-        throw failure(ctx, hg, code, message + NO_LICENSE_HINT);
+      if (AUTH_ERROR_CODES.indexOf(code) >= 0) {
+        const label = AUTH_ERROR_LABELS[code] || '授权不可用';
+        throw failure(ctx, hg, 'LICENSE_ERROR', label + '：' + message + NO_LICENSE_HINT);
       }
       throw new hg.PluginError(code, message);
     }

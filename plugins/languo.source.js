@@ -68,8 +68,17 @@ export default function (hg) {
 
     const body = res.data;
     if (body && typeof body === 'object' && body.ok === false) {
-      // 服务器的授权判定原样抛出：LICENSE_EXPIRED / LICENSE_DISABLED / LICENSE_INVALID / RATE_LIMITED …
-      throw new hg.PluginError(String(body.code || 'RELAY_ERROR'), String(body.message || '中转返回失败'));
+      // 授权类错误统一成一句人话：宿主不认识中转的错误码，只会显示“插件出错”
+      const code = String(body.code || 'RELAY_ERROR');
+      const msg = String(body.message || '中转返回失败');
+      const AUTH_CODES = [
+        'LICENSE_EXPIRED', 'LICENSE_DISABLED', 'LICENSE_INVALID', 'LICENSE_DEVICE_LIMIT', 'LICENSE_RATE_LIMITED',
+        'EXPIRED', 'DISABLED', 'INVALID_KEY', 'KEY_NOT_FOUND', 'DEVICE_LIMIT', 'RATE_LIMITED',
+      ];
+      if (AUTH_CODES.indexOf(code) >= 0) {
+        throw new hg.PluginError('LICENSE_ERROR', '授权不可用：' + msg + '（' + SUPPORT + '）');
+      }
+      throw new hg.PluginError(code, msg);
     }
     if (!res.ok) {
       throw new hg.PluginError('RELAY_HTTP_' + res.status, '中转返回 HTTP ' + res.status);
