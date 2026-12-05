@@ -427,7 +427,18 @@ export async function getList(categoryId, page, sort, limit) {
   const base = sort === 'hot' && cate.hotBase ? cate.hotBase : cate.base
   const url = safePage > 1 ? base.replace(/\/$/, '') + '/' + safePage + '/' : base
   return cached(`list:${base}:${safePage}:${safeLimit}`, config.ttl.list, async () => {
-    const $ = await fetchDoc(url)
+    let $
+    try {
+      $ = await fetchDoc(url)
+    } catch (err) {
+      // 上游删了某个分类时会 404，这里返回空列表而不是报错，
+      // 否则宿主遍历分类时遇到一个死分类就把整页判失败
+      if (err instanceof RelayError && err.code === 'NOT_FOUND') {
+        console.warn('[upstream] 分类不存在，返回空列表: ' + id)
+        return { items: [], next: null }
+      }
+      throw err
+    }
     return listResult($, safePage, safeLimit)
   })
 }
