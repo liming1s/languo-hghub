@@ -1,6 +1,6 @@
 {
   "name": "languo-relay",
-  "version": "1.0.29",
+  "version": "1.0.30",
   "private": true,
   "type": "module",
   "description": "蓝果短剧中转 API + 授权后台：HGhub 插件只认这里的 key，数据由服务器取回",
