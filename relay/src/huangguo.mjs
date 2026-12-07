@@ -503,6 +503,9 @@ function sortQuery(query, sort) {
   else if (sort === 'original') {
     query.sort = 'hot_window'
     query.is_original = 1
+  } else if (!query.sort) {
+    // 上游现在要求必须带 sort，否则返回「获取视频列表失败」
+    query.sort = 'new'
   }
   return query
 }
