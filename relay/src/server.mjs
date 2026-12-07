@@ -261,9 +261,37 @@ const V1_ROUTES = {
   async detail(q) {
     return getDetail(q.get('id'))
   },
-  async play(q) {
+  async play(q, license) {
     const codecs = String(q.get('codecs') || '').split(',').filter(Boolean)
-    return getPlay(q.get('id'), q.get('ep'), codecs)
+    const result = await getPlay(q.get('id'), q.get('ep'), codecs)
+
+    // 追加一条走 relay 的线路：某些网络下 CDN 域名不可达时，切这条就能播
+    const base = String(config.publicBase || '').replace(/\/+$/, '')
+    const key = license && license.key ? license.key : ''
+    if (base && key && Array.isArray(result.streams)) {
+      const extra = []
+      for (const s of result.streams) {
+        if (!s.url || !/^https?:\/\//i.test(s.url)) continue
+        const referer = (s.headers && s.headers.Referer) || config.site + '/'
+        extra.push({
+          url:
+            base +
+            '/v1/proxy?k=' +
+            encodeURIComponent(key) +
+            '&u=' +
+            encodeProxyTarget(s.url) +
+            '&r=' +
+            encodeURIComponent(referer),
+          kind: 'media',
+          format: s.format || 'hls',
+          label: '中转 · ' + (s.label || '默认'),
+          quality: s.quality,
+        })
+      }
+      // 中转线路排在最前面，原线路保留在后面
+      result.streams = extra.concat(result.streams)
+    }
+    return result
   },
   async license(q, license) {
     return {
@@ -626,6 +654,122 @@ async function serve591Stream(req, res, url) {
   upstream.end()
 }
 
+// 通用流代理：客户端只连 relay，由服务器去拉 CDN（解决某些网络下 CDN 不可达）
+// 用法 /v1/proxy?k=<license>&u=<urlsafe-base64 目标地址>
+function decodeProxyTarget(raw) {
+  try {
+    const s = String(raw || '')
+      .replace(/-/g, '+')
+      .replace(/_/g, '/')
+    const pad = s.length % 4 === 0 ? '' : '='.repeat(4 - (s.length % 4))
+    const url = Buffer.from(s + pad, 'base64').toString('utf8')
+    if (!/^https?:\/\//i.test(url)) return null
+    return url
+  } catch {
+    return null
+  }
+}
+
+function encodeProxyTarget(url) {
+  return Buffer.from(String(url), 'utf8')
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')
+}
+
+// 把 m3u8 里的地址全部改写成走 relay
+function rewritePlaylist(text, baseUrl, key, referer) {
+  const toProxy = (u) => {
+    let abs = u
+    try {
+      abs = new URL(u, baseUrl).toString()
+    } catch {
+      return u
+    }
+    return '/v1/proxy?k=' + encodeURIComponent(key) + '&u=' + encodeProxyTarget(abs)
+  }
+  const out = []
+  for (const rawLine of text.split('\n')) {
+    const line = rawLine.trim()
+    if (!line) continue
+    if (line.startsWith('#')) {
+      // EXT-X-MAP:URI="..." 这类内嵌地址也要改写
+      out.push(
+        line.replace(/URI="([^"]+)"/g, (m, u) => 'URI="' + toProxy(u) + '"')
+      )
+      continue
+    }
+    out.push(toProxy(line))
+  }
+  return out.join('\n') + '\n'
+}
+
+async function serveProxy(req, res, url) {
+  const rawKey = url.searchParams.get('k') || req.headers['x-license-key'] || ''
+  const verdict = store.verifyKey(rawKey, { ip: clientIp(req) })
+  if (!verdict.ok) {
+    return json(res, verdict.status || 403, { ok: false, code: verdict.code, message: verdict.message })
+  }
+
+  const target = decodeProxyTarget(url.searchParams.get('u'))
+  if (!target) return json(res, 400, { ok: false, code: 'INVALID_ARGUMENT', message: '目标地址不合法' })
+
+  const referer = url.searchParams.get('r') || ''
+  const headers = {
+    'User-Agent':
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1',
+    Accept: '*/*',
+  }
+  if (referer) headers.Referer = referer
+  if (req.headers.range) headers.Range = String(req.headers.range)
+
+  try {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 25000)
+    const up = await fetch(target, { headers, redirect: 'follow', signal: controller.signal })
+    clearTimeout(timer)
+
+    if (!up.ok) {
+      return json(res, up.status === 404 ? 404 : 502, {
+        ok: false,
+        code: 'UPSTREAM_ERROR',
+        message: '源站返回 ' + up.status,
+      })
+    }
+
+    const ctype = up.headers.get('content-type') || ''
+    const isPlaylist =
+      /mpegurl/i.test(ctype) || /\.m3u8(\?|$)/i.test(target) || /\.m3u8(\?|$)/i.test(up.url || '')
+
+    if (isPlaylist) {
+      const text = await up.text()
+      const body = text.includes('#EXTM3U') ? rewritePlaylist(text, up.url || target, rawKey, referer) : text
+      res.writeHead(200, {
+        'Content-Type': 'application/vnd.apple.mpegurl',
+        'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': '*',
+      })
+      store.recordRequest(verdict.license, { path: 'proxy/m3u8', status: 200, ms: 0, ip: clientIp(req) })
+      return res.end(body)
+    }
+
+    const len = up.headers.get('content-length')
+    const out = {
+      'Content-Type': ctype || 'application/octet-stream',
+      'Cache-Control': 'no-store',
+      'Access-Control-Allow-Origin': '*',
+    }
+    if (len) out['Content-Length'] = len
+    res.writeHead(up.statusCode || 200, out)
+    const buf = Buffer.from(await up.arrayBuffer())
+    store.recordRequest(verdict.license, { path: 'proxy/seg', status: up.statusCode || 200, ms: 0, ip: clientIp(req) })
+    return res.end(buf)
+  } catch (err) {
+    return json(res, 502, { ok: false, code: 'UPSTREAM_ERROR', message: '拉流失败：' + err.message })
+  }
+}
+
 async function handleV1(req, res, url) {
   const name = url.pathname.replace(/^\/v1\//, '')
   const route = V1_ROUTES[name]
@@ -907,6 +1051,7 @@ const server = http.createServer(async (req, res) => {
     if (pathname.startsWith('/v1/hg2/hls/')) return await handleHongguoHls(req, res, url)
     if (pathname.startsWith('/v1/hg2/mp4/')) return await serveHongguoMp4(req, res, url)
     if (pathname.startsWith('/v1/av591/stream/')) return await serve591Stream(req, res, url)
+    if (pathname === '/v1/proxy') return await serveProxy(req, res, url)
     if (pathname === '/v1/hg2/stream') return await proxyHongguoStream(req, res, url)
     if (pathname.startsWith('/v1/')) return await handleV1(req, res, url)
     // 对外发布的远端签名授权文件：把 xxx.json 放进 data/licenses-published/ 即可公网访问
