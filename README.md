@@ -1,6 +1,22 @@
 # 蓝果短剧 · HGhub 插件（HPP 1.0）
 
-给 HGhub 用的单文件数据源。这一版有**两个文件**，按需选一个：
+## 一键订阅（直连 v2.0.0 · 免配置）
+
+```
+https://raw.githubusercontent.com/liming1s/languo-hghub/main/direct/manifest.json
+```
+
+- jsDelivr 镜像（raw 打不开时）：`https://cdn.jsdelivr.net/gh/liming1s/languo-hghub@main/direct/manifest.json`
+- 插件 id：`languo.direct`，版本 `2.0.0`，文件：`direct/languo.direct.source.js`
+- 能力：首页三分区 / 信息流 / 蓝果原创·男同短剧·男同GV 与全部标签（每个分类都支持「最近更新 / 最热」）/ 日·周·月榜 / 短剧与 GV 搜索（含联想、热词）/ 完整分集详情 / HLS+HEVC 播放（按宿主 codecs 偏好排序）/ 只读评论 / 粘贴链接识别
+- 封面 `pic.*` 走站点 AES-128-CBC 图床协议，由宿主 `transform` 解密；`auth_key` 已剥除
+- API 线路 `api1/api2/api3.languotv.com` 自动回退；接口不可用时详情/播放回退到 SSR 内嵌数据
+
+> 对照 HPP 1.0 协议做了工程化重构：统一网络层（错误码映射、`ctx.deadline` 预算、CANCELLED/TIMEOUT 原样上抛）、自包含 JSON 游标、`locked` 标记不可播集、`type=short`、镜像回退与探测缓存。详见 `direct/languo.direct.source.js` 头部注释。
+
+---
+
+给 HGhub 用的单文件数据源（旧版说明）。这一版有**两个文件**，按需选一个：
 
 | 文件 | 版本 | 说明 |
 | --- | --- | --- |

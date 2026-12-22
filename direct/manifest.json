@@ -1,0 +1,13 @@
+{
+  "name": "蓝果短剧（直连）",
+  "description": "HPP 1.0 单文件数据源 · 蓝果短剧直连版 v2.0.0",
+  "plugins": [
+    {
+      "id": "languo.direct",
+      "name": "蓝果短剧",
+      "version": "2.0.0",
+      "description": "蓝果短剧（languo.ai → languodrama.com）：首页三分区、原创/短剧/GV 与标签分类、最新/最热排序、日周月榜、短剧与 GV 搜索、分集 HLS/HEVC 播放与只读评论；封面按站点 AES-CBC 图床协议交给宿主解密。",
+      "url": "languo.direct.source.js"
+    }
+  ]
+}
