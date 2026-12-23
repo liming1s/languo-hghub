@@ -16,6 +16,21 @@ https://raw.githubusercontent.com/liming1s/languo-hghub/main/direct/manifest.jso
 
 ---
 
+## 红果短剧 · 一键订阅（直连 v2.0.0）
+
+```
+https://raw.githubusercontent.com/liming1s/languo-hghub/main/hongguo/manifest.json
+```
+
+- jsDelivr 镜像（raw 打不开时）：`https://cdn.jsdelivr.net/gh/liming1s/languo-hghub@main/hongguo/manifest.json`
+- 插件 id：`hongguo.direct`，版本 `2.0.0`，文件：`hongguo/hongguo.direct.source.js`
+- 能力：首页（Banner + 4 个热播分区）/ 信息流 / 分类（真人剧、漫剧、AI剧 + 动态筛选）/ 4 个热播榜 / App 级搜索（游标分页，后台不可用时回退官方联想词）/ 完整分集详情 / 公开 360P 播放 / 只读评论 / 链接识别
+- 官网游客只公开前 N 集（通常 5 集）的 MP4；后续集由平台权限锁定，详情仍返回完整集数和 `locked` 原因。不调用需要 CENC 解密能力的 App 取流
+- 搜索后端：`http://103.236.97.121:23920/hg/search`（复用现有 relay，只读；不可用时自动回退官网 `/incent_resource/suggestion`）
+- 解析：官网 SSR `_ROUTER_DATA` 括号配平；大于 2⁵³ 的数字 ID 先保护成字符串再 `JSON.parse`（官方 suggestion 的 `series_id` 是 number）
+
+---
+
 给 HGhub 用的单文件数据源（旧版说明）。这一版有**两个文件**，按需选一个：
 
 | 文件 | 版本 | 说明 |

@@ -1,0 +1,13 @@
+{
+  "name": "红果短剧（直连）",
+  "description": "HPP 1.0 单文件数据源 · 红果短剧直连版 v2.0.0",
+  "plugins": [
+    {
+      "id": "hongguo.direct",
+      "name": "红果短剧",
+      "version": "2.0.0",
+      "description": "红果短剧（hongguoduanju.com）：官网 SSR 首页、分类筛选、热播榜、详情与评论；App 级搜索（游标分页，失败回退官方联想词）；游客公开前 N 集 360P MP4，后段按平台权限标记锁定。",
+      "url": "hongguo.direct.source.js"
+    }
+  ]
+}
