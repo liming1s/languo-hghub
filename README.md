@@ -1,4 +1,4 @@
-# 蓝果短剧 · HGhub 插件（HPP 1.0）
+# HGhub 短剧插件集（HPP 1.0）
 
 ## 一键订阅（直连 v2.0.0 · 免配置）
 
@@ -28,6 +28,23 @@ https://raw.githubusercontent.com/liming1s/languo-hghub/main/hongguo/manifest.js
 - 官网游客只公开前 N 集（通常 5 集）的 MP4；后续集由平台权限锁定，详情仍返回完整集数和 `locked` 原因。不调用需要 CENC 解密能力的 App 取流
 - 搜索后端：`http://103.236.97.121:23920/hg/search`（复用现有 relay，只读；不可用时自动回退官网 `/incent_resource/suggestion`）
 - 解析：官网 SSR `_ROUTER_DATA` 括号配平；大于 2⁵³ 的数字 ID 先保护成字符串再 `JSON.parse`（官方 suggestion 的 `series_id` 是 number）
+
+---
+
+## 黄豆短剧 · 一键订阅（v2.0.0 · 会员账号全分集）
+
+```
+https://raw.githubusercontent.com/liming1s/languo-hghub/main/huangdou/manifest.json
+```
+
+- jsDelivr 镜像（raw 打不开时）：`https://cdn.jsdelivr.net/gh/liming1s/languo-hghub@main/huangdou/manifest.json`
+- 插件 id：`hghub.huangdou`，版本 `2.0.0`，文件：`huangdou/huangdou.js`
+- 能力：首页推荐 / 最新 / 限时免费 / 热播榜、信息流、全部榜单、分类与专题、分类标签筛选、搜索、详情、多线路 HLS 播放
+- 账号：在插件账号区选择「账号密码登录」或「Token 登录（高级）」；登录后自动按官方要求拼成 `token_userId`。**会员账号可播放全部会员分集**；普通账号保留免费集与限时免费集
+- 同步官方 `/v2/drama/limitedFree`：当前限时免费的全部分集可直接全量观看
+- 线路：`c4d5heq9z4.cc` / `kkdrep8cb2.cc` 同后端，登录态可跨线路使用
+- 官方对非会员的会员分集只在 `/drama/play` 返回 10 秒试看；插件识别为 `CONTENT_LOCKED` 并保留真实 `locked` 状态，不把试看当正片。完整会员集需要黄豆会员权限
+- v1 的单一 token 设置已由 HPP `auth` 账号登录替代（原始 token 需要与 user_id 组合才有效）
 
 ---
 

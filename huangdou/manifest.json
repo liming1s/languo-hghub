@@ -1,0 +1,13 @@
+{
+  "name": "HGhub 黄豆短剧插件",
+  "description": "黄豆短剧 c4d5heq9z4.cc / kkdrep8cb2.cc：首页、榜单、分类专题、搜索、账号登录、会员全分集 HLS 播放。",
+  "plugins": [
+    {
+      "id": "hghub.huangdou",
+      "name": "黄豆短剧",
+      "version": "2.0.0",
+      "description": "黄豆短剧（Flutter Web 同款加密接口）：多线路；账号密码 / Token 登录；会员账号可播放全部会员分集；同步官方限时免费；HLS 多线路播放。",
+      "url": "huangdou.js"
+    }
+  ]
+}
